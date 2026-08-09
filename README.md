@@ -14,7 +14,7 @@ so adding a page means editing one list, not fourteen files.
 No build step, no dependencies. Any static file server works:
 
 ```bash
-git clone https://github.com/YOUR_USERNAME/nodeJS.ai.git
+git clone https://github.com/joemrnice/nodeJS.ai.git
 cd nodeJS.ai
 npx serve .
 # or just open index.html directly in a browser
