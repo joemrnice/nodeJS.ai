@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Buffers &amp; Streams — nodeJS.ai</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="../css/style.css" />
+</head>
+<body>
+<div id="site-topbar"></div>
+<div class="shell">
+  <nav class="sidebar" id="sidebar"></nav>
+  <main class="content wide">
+
+    <span class="page-kicker">01 · core runtime</span>
+    <h1>Buffers &amp; Streams</h1>
+    <p class="lede">Why does Node have both? Because raw binary data (Buffer) and the strategy for moving data in chunks (Stream) are separate concerns — and streams are the reason Node can serve a 4GB video file using a few megabytes of RAM.</p>
+
+    <h2>Buffer — raw binary, off the V8 heap</h2>
+    <p>A <code>Buffer</code> is a fixed-length chunk of memory outside V8's garbage-collected heap, representing raw bytes. Everything that touches the network or disk eventually deals in buffers — strings are a JS-land convenience layered on top.</p>
+    <div class="code-window">
+      <div class="titlebar"><div class="dots"><span></span><span></span><span></span></div><span class="filename">buffers.js</span><button class="copy-btn">copy</button></div>
+      <pre><code>const buf1 = Buffer.from("hello", "utf8");
+console.log(buf1);              // &lt;Buffer 68 65 6c 6c 6f&gt;
+console.log(buf1.toString());   // "hello"
+console.log(buf1.length);       // 5 — byte length, not char length!
+
+// multi-byte characters break the naive assumption:
+const buf2 = Buffer.from("héllo", "utf8");
+console.log(buf2.length);       // 6, not 5 — "é" is 2 bytes in UTF-8
+console.log("héllo".length);    // 5 — JS string length counts UTF-16 code units
+
+const empty = Buffer.alloc(10);       // 10 zeroed bytes — SAFE, use this
+const fast = Buffer.allocUnsafe(10);  // 10 bytes, uninitialized memory — FAST but may leak old data
+
+Buffer.concat([buf1, Buffer.from(" world")]); // &lt;Buffer ... "hello world"&gt;</code></pre>
+    </div>
+    <div class="callout danger">
+      <span class="label">Never expose allocUnsafe to user input</span>
+      <code>Buffer.allocUnsafe()</code> skips zeroing memory for speed, meaning the buffer may contain leftover data from a previous allocation — a real, historical source of information-disclosure bugs when that buffer was later sent back over the network. Use <code>Buffer.alloc()</code> unless you're immediately overwriting every byte yourself.
+    </div>
+
+    <h2>Streams — four kinds, one purpose</h2>
+    <table>
+      <thead><tr><th>Type</th><th>Direction</th><th>Example</th></tr></thead>
+      <tbody>
+        <tr><td>Readable</td><td>Source you read <em>from</em></td><td><code>fs.createReadStream()</code>, an incoming HTTP request body</td></tr>
+        <tr><td>Writable</td><td>Destination you write <em>to</em></td><td><code>fs.createWriteStream()</code>, the HTTP response object</td></tr>
+        <tr><td>Duplex</td><td>Both, independently</td><td>A TCP socket</td></tr>
+        <tr><td>Transform</td><td>Duplex where output is derived from input</td><td><code>zlib.createGzip()</code>, a CSV parser</td></tr>
+      </tbody>
+    </table>
+
+    <h2>Why streams beat "just read the whole file"</h2>
+    <div class="code-window">
+      <div class="titlebar"><div class="dots"><span></span><span></span><span></span></div><span class="filename">bad-vs-good.js</span><button class="copy-btn">copy</button></div>
+      <pre><code>// BAD for large files: the entire file is loaded into memory at once.
+// A 2GB file needs ~2GB of RAM and blocks until fully read.
+import { readFile } from "node:fs/promises";
+const data = await readFile("huge-video.mp4");
+res.end(data);
+
+// GOOD: chunks flow through as they're read — constant, small memory
+// footprint no matter the file size, and the response starts sooner.
+import { createReadStream } from "node:fs";
+createReadStream("huge-video.mp4").pipe(res);</code></pre>
+    </div>
+
+    <h2>Backpressure — the concept streams exist to solve</h2>
+    <p>If a Readable produces data faster than a Writable can consume it, the Writable's internal buffer grows unbounded — a memory leak in slow motion. <code>.pipe()</code> handles this automatically by pausing the source when the destination signals it's full.</p>
+    <div class="code-window">
+      <div class="titlebar"><div class="dots"><span></span><span></span><span></span></div><span class="filename">backpressure.js</span><button class="copy-btn">copy</button></div>
+      <pre><code>import { createReadStream, createWriteStream } from "node:fs";
+
+const source = createReadStream("input.log");
+const dest = createWriteStream("output.log");
+
+// .write() returns false when the internal buffer is over highWaterMark —
+// that's the destination signaling "slow down". .pipe() listens for this
+// and pauses the source automatically until a 'drain' event fires.
+source.pipe(dest);
+
+// Manual version of what pipe() does for you:
+source.on("data", (chunk) => {
+  const ok = dest.write(chunk);
+  if (!ok) {
+    source.pause();
+    dest.once("drain", () => source.resume());
+  }
+});</code></pre>
+    </div>
+
+    <h2>Building a Transform stream</h2>
+    <div class="code-window">
+      <div class="titlebar"><div class="dots"><span></span><span></span><span></span></div><span class="filename">uppercase-stream.js</span><button class="copy-btn">copy</button></div>
+      <pre><code>import { Transform } from "node:stream";
+
+class UppercaseTransform extends Transform {
+  _transform(chunk, encoding, callback) {
+    this.push(chunk.toString().toUpperCase());
+    callback(); // signals "ready for the next chunk"
+  }
+}
+
+process.stdin
+  .pipe(new UppercaseTransform())
+  .pipe(process.stdout);
+
+// echo "hello" | node uppercase-stream.js  ->  HELLO</code></pre>
+    </div>
+
+    <h2>Chaining streams for real work: gzip a file</h2>
+    <div class="code-window">
+      <div class="titlebar"><div class="dots"><span></span><span></span><span></span></div><span class="filename">gzip-file.js</span><button class="copy-btn">copy</button></div>
+      <pre><code>import { createReadStream, createWriteStream } from "node:fs";
+import { createGzip } from "node:zlib";
+import { pipeline } from "node:stream/promises";
+
+// pipeline() is the modern, promise-based way to chain streams —
+// it handles errors AND cleanup (destroying every stream) automatically,
+// which raw .pipe() chains famously do not.
+await pipeline(
+  createReadStream("access.log"),
+  createGzip(),
+  createWriteStream("access.log.gz")
+);
+console.log("done, and every stream was cleaned up correctly");</code></pre>
+    </div>
+    <div class="callout warn">
+      <span class="label">Why not just chain <code>.pipe().pipe().pipe()</code>?</span>
+      Because if the middle stream errors, <code>.pipe()</code> does not automatically unpipe or destroy the other streams in the chain — leading to memory leaks and hung processes. <code>stream/promises</code>' <code>pipeline()</code> (or the callback version, <code>stream.pipeline()</code>) is the production-safe choice for anything beyond a quick script.
+    </div>
+
+    <h2>Interview checkpoint</h2>
+    <details class="qa">
+      <summary>What is backpressure and how does Node handle it?</summary>
+      <div class="qa-body">
+        <p>Backpressure is what happens when a data producer is faster than the consumer that has to process it. In Node streams, <code>writable.write(chunk)</code> returns <code>false</code> once the internal buffer exceeds <code>highWaterMark</code>, signaling the source to pause. <code>.pipe()</code> (and <code>pipeline()</code>) listen for that signal and pause the readable side automatically, resuming on the writable's <code>'drain'</code> event — so memory stays bounded instead of growing while the fast producer waits on the slow consumer.</p>
+      </div>
+    </details>
+    <details class="qa">
+      <summary>Why does <code>Buffer.allocUnsafe()</code> exist if it's dangerous?</summary>
+      <div class="qa-body">
+        <p>Speed — zeroing out memory takes time, and in hot paths (parsers, high-throughput servers) that cost adds up. It's safe <em>if and only if</em> you immediately fill every byte of the buffer yourself before it's read or sent anywhere, which is a real, common pattern internally in Node's own stream implementations. It becomes a vulnerability the moment uninitialized bytes could reach a response or a log before being overwritten.</p>
+      </div>
+    </details>
+
+    <div id="page-nav"></div>
+  </main>
+</div>
+<div id="site-footer"></div>
+<script src="../js/layout.js"></script>
+<script>initLayout("streams");</script>
+</body>
+</html>

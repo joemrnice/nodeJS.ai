@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Security &amp; Performance — nodeJS.ai</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="../css/style.css" />
+</head>
+<body>
+<div id="site-topbar"></div>
+<div class="shell">
+  <nav class="sidebar" id="sidebar"></nav>
+  <main class="content wide">
+
+    <span class="page-kicker">04 · production</span>
+    <h1>Security &amp; Performance</h1>
+    <p class="lede">The gap between "it works" and "it's ready for real traffic and real attackers." Both topics live on one page because most performance work and most security work both come down to the same habit: never trust input, never do unnecessary work.</p>
+
+    <h2>Security basics for a Node API</h2>
+
+    <h3>1. Secrets never live in code</h3>
+    <div class="code-window">
+      <div class="titlebar"><div class="dots"><span></span><span></span><span></span></div><span class="filename">terminal</span><button class="copy-btn">copy</button></div>
+      <pre><code># .env (never committed — add to .gitignore)
+DATABASE_URL=postgres://user:pass@host:5432/db
+JWT_SECRET=change-me-in-real-life
+
+# Native since Node 20.6 — no dotenv package required
+node --env-file=.env app.js</code></pre>
+    </div>
+
+    <h3>2. Validate and sanitize every input</h3>
+    <div class="code-window">
+      <div class="titlebar"><div class="dots"><span></span><span></span><span></span></div><span class="filename">validate.js</span><button class="copy-btn">copy</button></div>
+      <pre><code>import { z } from "zod";
+
+const createUserSchema = z.object({
+  email: z.string().email(),
+  age: z.number().int().min(0).max(120),
+});
+
+app.post("/users", (req, res) => {
+  const result = createUserSchema.safeParse(req.body);
+  if (!result.success) {
+    return res.status(400).json({ error: result.error.flatten() });
+  }
+  // result.data is now typed AND validated
+});</code></pre>
+    </div>
+
+    <h3>3. Prevent injection — always use parameterized queries</h3>
+    <div class="code-window">
+      <div class="titlebar"><div class="dots"><span></span><span></span><span></span></div><span class="filename">sql-injection.js</span><button class="copy-btn">copy</button></div>
+      <pre><code>// NEVER — string concatenation lets an attacker send:  ' OR '1'='1
+const rows = await db.query(`SELECT * FROM users WHERE email = '${email}'`);
+
+// ALWAYS — parameterized queries, the driver escapes the value safely
+const rows = await db.query("SELECT * FROM users WHERE email = $1", [email]);</code></pre>
+    </div>
+
+    <h3>4. Standard hardening headers &amp; rate limiting</h3>
+    <div class="code-window">
+      <div class="titlebar"><div class="dots"><span></span><span></span><span></span></div><span class="filename">hardening.js</span><button class="copy-btn">copy</button></div>
+      <pre><code>import helmet from "helmet";
+import rateLimit from "express-rate-limit";
+import cors from "cors";
+
+app.use(helmet());                       // sets sane security headers (CSP, HSTS, etc.)
+app.use(cors({ origin: "https://yourapp.com", credentials: true }));
+
+app.use(rateLimit({
+  windowMs: 15 * 60 * 1000, // 15 minutes
+  max: 100,                  // 100 requests per IP per window
+  standardHeaders: true,
+}));</code></pre>
+    </div>
+
+    <h3>5. Password hashing</h3>
+    <div class="code-window">
+      <div class="titlebar"><div class="dots"><span></span><span></span><span></span></div><span class="filename">passwords.js</span><button class="copy-btn">copy</button></div>
+      <pre><code>import bcrypt from "bcrypt";
+
+const hash = await bcrypt.hash(plainPassword, 12); // 12 = cost factor / salt rounds
+const matches = await bcrypt.compare(plainPassword, hash);
+
+// Never: MD5, SHA-256 alone, or any fast general-purpose hash for passwords —
+// they're designed to be FAST, which is exactly wrong for password storage.
+// bcrypt/argon2/scrypt are deliberately slow and salted per-hash.</code></pre>
+    </div>
+
+    <div class="callout danger">
+      <span class="label">The OWASP checklist worth knowing by name</span>
+      Injection, broken authentication, sensitive data exposure, XML external entities, broken access control, security misconfiguration, XSS, insecure deserialization, using components with known vulnerabilities, insufficient logging. You don't need to memorize the list verbatim — but recognizing each category and having one concrete Node mitigation for it is a very common senior-interview ask.
+    </div>
+
+    <h2>Performance</h2>
+
+    <h3>Clustering — using all your CPU cores</h3>
+    <div class="code-window">
+      <div class="titlebar"><div class="dots"><span></span><span></span><span></span></div><span class="filename">cluster.js</span><button class="copy-btn">copy</button></div>
+      <pre><code>import cluster from "node:cluster";
+import os from "node:os";
+
+if (cluster.isPrimary) {
+  const cpuCount = os.cpus().length;
+  for (let i = 0; i < cpuCount; i++) cluster.fork();
+
+  cluster.on("exit", (worker) => {
+    console.log(`Worker ${worker.process.pid} died, forking a replacement`);
+    cluster.fork();
+  });
+} else {
+  // each worker runs a full independent copy of the server, sharing the port
+  startServer();
+}
+// One Node process only uses ONE core by default — clustering is what
+// lets a single machine actually use all of them for a network server.
+// In containerized deployments, an orchestrator (Kubernetes) doing this
+// via multiple pods is often preferred over in-process clustering.</code></pre>
+    </div>
+
+    <h3>Finding memory leaks</h3>
+    <div class="code-window">
+      <div class="titlebar"><div class="dots"><span></span><span></span><span></span></div><span class="filename">terminal</span><button class="copy-btn">copy</button></div>
+      <pre><code>node --inspect app.js
+# Chrome DevTools -> Memory tab -> take a heap snapshot, do the suspected
+# leaking action several times, take another snapshot, compare "Retainers"
+
+# quick and dirty check from inside the app itself:
+setInterval(() => {
+  const { heapUsed, rss } = process.memoryUsage();
+  console.log(`heap: ${(heapUsed / 1024 / 1024).toFixed(1)}MB, rss: ${(rss / 1024 / 1024).toFixed(1)}MB`);
+}, 10000);</code></pre>
+    </div>
+    <p>The usual suspects: growing arrays/maps used as caches with no eviction, event listeners added repeatedly without ever being removed, and closures accidentally holding references to large objects longer than intended.</p>
+
+    <h3>Caching, the cheapest performance win available</h3>
+    <div class="code-window">
+      <div class="titlebar"><div class="dots"><span></span><span></span><span></span></div><span class="filename">cache.js</span><button class="copy-btn">copy</button></div>
+      <pre><code>import { createClient } from "redis";
+const redis = createClient();
+
+async function getUser(id) {
+  const cached = await redis.get(`user:${id}`);
+  if (cached) return JSON.parse(cached);
+
+  const user = await db.query("SELECT * FROM users WHERE id = $1", [id]);
+  await redis.set(`user:${id}`, JSON.stringify(user), { EX: 300 }); // 5 min TTL
+  return user;
+}</code></pre>
+    </div>
+
+    <h2>Interview checkpoint</h2>
+    <details class="qa">
+      <summary>How would you scale a Node.js app to use multiple CPU cores?</summary>
+      <div class="qa-body">
+        <p>A single Node process is single-threaded for JS execution and only occupies one core. To use more cores you either use the built-in <code>cluster</code> module to fork multiple worker processes that share the same listening port (the OS load-balances connections across them), or — more common in modern containerized deployments — run multiple single-threaded process instances (pods/containers) behind an external load balancer, letting the orchestration layer (Kubernetes, ECS) handle scaling and restarts instead of managing it in-process. Either way, the workers are separate processes with separate memory — shared state needs an external store like Redis.</p>
+      </div>
+    </details>
+    <details class="qa">
+      <summary>How do you prevent a Node.js app from being vulnerable to a ReDoS (regular expression denial of service) attack?</summary>
+      <div class="qa-body">
+        <p>Certain regex patterns (nested quantifiers, ambiguous alternation like <code>(a+)+</code>) have catastrophic backtracking on specific crafted inputs — execution time grows exponentially with input length. Because regex execution blocks the single JS thread, one malicious request can hang the entire server for other users. Mitigations: avoid vulnerable patterns (tools like <code>safe-regex</code> can flag them), validate/limit input length before applying regex, and for user-supplied patterns specifically, consider a regex engine with a guaranteed linear-time guarantee or a timeout wrapper run in a worker thread.</p>
+      </div>
+    </details>
+
+    <div id="page-nav"></div>
+  </main>
+</div>
+<div id="site-footer"></div>
+<script src="../js/layout.js"></script>
+<script>initLayout("security-perf");</script>
+</body>
+</html>

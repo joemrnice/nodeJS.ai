@@ -1,0 +1,373 @@
+/* ==========================================================================
+   nodeJS.ai — design system
+   Concept: a "runtime inspector" — the site looks like a dev tool built to
+   watch Node.js work: file-tree navigation, terminal-chrome code panes,
+   ANSI-style status colors (green/amber/red) lifted straight from npm & the
+   Node REPL, monospace treated as a first-class display material, not a
+   footnote.
+   ========================================================================== */
+
+:root {
+  /* ---- color: ink slate surface + terminal signal accents ---- */
+  --bg: #10141b;
+  --bg-raised: #161c25;
+  --surface: #1b222d;
+  --surface-hover: #212938;
+  --border: #2a3342;
+  --border-soft: #1f2733;
+
+  --text: #e9e7e1;
+  --text-dim: #a7afbd;
+  --text-faint: #6b7484;
+
+  --node-green: #4fae4c;
+  --node-green-bright: #6fce6c;
+  --amber: #e3a857;
+  --red: #e5646b;
+  --blue: #6ea8e5;
+  --purple: #b399e8;
+
+  --code-bg: #0c0f14;
+
+  /* ---- type ---- */
+  --font-display: "Space Grotesk", "Segoe UI", sans-serif;
+  --font-body: "Inter", "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono", "Fira Code", ui-monospace, monospace;
+
+  --radius: 8px;
+  --radius-lg: 14px;
+  --sidebar-w: 280px;
+}
+
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; }
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-body);
+  font-size: 16px;
+  line-height: 1.7;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* subtle dot-grid texture, like a diagnostics canvas */
+body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  background-image: radial-gradient(var(--border-soft) 1px, transparent 1px);
+  background-size: 26px 26px;
+  opacity: 0.35;
+  pointer-events: none;
+}
+
+a { color: var(--node-green-bright); text-decoration: none; }
+a:hover { text-decoration: underline; }
+a:focus-visible, button:focus-visible, summary:focus-visible {
+  outline: 2px solid var(--node-green-bright);
+  outline-offset: 2px;
+}
+
+h1, h2, h3, h4 {
+  font-family: var(--font-display);
+  font-weight: 600;
+  color: #fff;
+  line-height: 1.25;
+  letter-spacing: -0.01em;
+}
+h1 { font-size: clamp(2rem, 4vw, 2.75rem); }
+h2 { font-size: 1.65rem; margin-top: 3rem; }
+h3 { font-size: 1.25rem; margin-top: 2rem; }
+p code, li code { font-family: var(--font-mono); }
+
+code {
+  font-family: var(--font-mono);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  padding: 0.1em 0.4em;
+  border-radius: 4px;
+  font-size: 0.87em;
+  color: var(--node-green-bright);
+}
+
+/* ==========================================================================
+   Top bar (terminal prompt strip)
+   ========================================================================== */
+.topbar {
+  position: sticky; top: 0; z-index: 50;
+  display: flex; align-items: center; gap: 1rem;
+  height: 56px; padding: 0 1.25rem;
+  background: rgba(16, 20, 27, 0.92);
+  backdrop-filter: blur(8px);
+  border-bottom: 1px solid var(--border-soft);
+}
+.topbar .brand {
+  display: flex; align-items: center; gap: 0.55rem;
+  font-family: var(--font-mono); font-weight: 600; color: #fff; font-size: 0.95rem;
+}
+.topbar .brand .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--node-green); box-shadow: 0 0 8px var(--node-green); }
+.topbar .prompt-path { font-family: var(--font-mono); color: var(--text-faint); font-size: 0.82rem; display: none; }
+@media (min-width: 720px) { .topbar .prompt-path { display: inline; } }
+.topbar .spacer { flex: 1; }
+.topbar .gh-link {
+  font-family: var(--font-mono); font-size: 0.82rem; color: var(--text-dim);
+  border: 1px solid var(--border); padding: 0.4rem 0.75rem; border-radius: var(--radius);
+}
+.topbar .gh-link:hover { color: #fff; border-color: var(--node-green); text-decoration: none; }
+.topbar .menu-btn {
+  display: inline-flex; background: none; border: 1px solid var(--border); color: var(--text);
+  border-radius: 6px; padding: 0.4rem 0.55rem; cursor: pointer; font-family: var(--font-mono);
+}
+@media (min-width: 980px) { .menu-btn { display: none; } }
+
+/* ==========================================================================
+   Shell: sidebar (file tree) + main content
+   ========================================================================== */
+.shell { display: flex; max-width: 1360px; margin: 0 auto; }
+
+.sidebar {
+  width: var(--sidebar-w); flex-shrink: 0;
+  border-right: 1px solid var(--border-soft);
+  padding: 1.5rem 0.9rem 3rem;
+  height: calc(100vh - 56px);
+  position: sticky; top: 56px;
+  overflow-y: auto;
+  font-family: var(--font-mono);
+}
+.sidebar::-webkit-scrollbar { width: 8px; }
+.sidebar::-webkit-scrollbar-thumb { background: var(--border); border-radius: 4px; }
+
+.tree-root { font-size: 0.78rem; color: var(--text-faint); padding: 0 0.5rem 0.75rem; letter-spacing: 0.04em; }
+.tree-group { margin-bottom: 0.35rem; }
+.tree-group-label {
+  display: flex; align-items: baseline; gap: 0.5rem;
+  font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.08em;
+  color: var(--text-faint); padding: 0.6rem 0.5rem 0.3rem;
+}
+.tree-group-label .idx { color: var(--amber); }
+
+.tree-link {
+  display: flex; align-items: center; gap: 0.5rem;
+  padding: 0.4rem 0.55rem; border-radius: 6px; font-size: 0.86rem;
+  color: var(--text-dim); border-left: 2px solid transparent;
+}
+.tree-link:hover { background: var(--surface); color: var(--text); text-decoration: none; }
+.tree-link .glyph { color: var(--text-faint); font-size: 0.9em; }
+.tree-link.active {
+  background: var(--surface); color: var(--node-green-bright);
+  border-left: 2px solid var(--node-green);
+}
+.tree-link.active .glyph { color: var(--node-green); }
+
+.sidebar-foot {
+  margin-top: 1.5rem; padding: 0.9rem; border: 1px dashed var(--border);
+  border-radius: var(--radius); font-size: 0.76rem; color: var(--text-faint); line-height: 1.55;
+}
+
+main.content { flex: 1; min-width: 0; padding: 2.75rem clamp(1.25rem, 4vw, 4rem) 6rem; }
+main.content.wide { max-width: 880px; }
+
+/* mobile sidebar drawer */
+@media (max-width: 979px) {
+  .sidebar {
+    position: fixed; left: 0; top: 56px; bottom: 0; z-index: 60;
+    background: var(--bg-raised); transform: translateX(-105%);
+    transition: transform 0.22s ease; width: min(84vw, 320px);
+    box-shadow: 20px 0 40px rgba(0,0,0,0.4);
+  }
+  .sidebar.open { transform: translateX(0); }
+  .scrim { display: none; position: fixed; inset: 0; top: 56px; background: rgba(0,0,0,0.55); z-index: 55; }
+  .scrim.open { display: block; }
+}
+
+/* ==========================================================================
+   Page header (terminal command line)
+   ========================================================================== */
+.page-kicker {
+  display: inline-flex; align-items: center; gap: 0.5rem;
+  font-family: var(--font-mono); font-size: 0.78rem; color: var(--amber);
+  background: rgba(227,168,87,0.08); border: 1px solid rgba(227,168,87,0.25);
+  padding: 0.28rem 0.7rem; border-radius: 999px; margin-bottom: 1rem;
+}
+.cmd-line {
+  font-family: var(--font-mono); font-size: 0.85rem; color: var(--text-faint);
+  border: 1px solid var(--border-soft); background: var(--code-bg);
+  border-radius: var(--radius); padding: 0.6rem 0.9rem; margin: 1.25rem 0 2rem;
+  display: flex; gap: 0.6rem; align-items: center;
+}
+.cmd-line::before { content: "$"; color: var(--node-green); }
+.cmd-line .cursor { display: inline-block; width: 7px; height: 1em; background: var(--node-green-bright); animation: blink 1.1s steps(1) infinite; }
+@keyframes blink { 50% { opacity: 0; } }
+
+.lede { font-size: 1.1rem; color: var(--text-dim); max-width: 68ch; }
+
+/* ==========================================================================
+   Callouts
+   ========================================================================== */
+.callout {
+  border: 1px solid var(--border); border-left: 3px solid var(--node-green);
+  background: var(--surface); border-radius: var(--radius);
+  padding: 0.9rem 1.1rem; margin: 1.5rem 0; font-size: 0.95rem;
+}
+.callout .label { font-family: var(--font-mono); font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.08em; display: block; margin-bottom: 0.35rem; color: var(--node-green-bright); }
+.callout.warn { border-left-color: var(--amber); }
+.callout.warn .label { color: var(--amber); }
+.callout.danger { border-left-color: var(--red); }
+.callout.danger .label { color: var(--red); }
+.callout.info { border-left-color: var(--blue); }
+.callout.info .label { color: var(--blue); }
+
+/* ==========================================================================
+   Code blocks — terminal chrome
+   ========================================================================== */
+.code-window {
+  margin: 1.5rem 0; border-radius: var(--radius-lg); overflow: hidden;
+  border: 1px solid var(--border-soft); background: var(--code-bg);
+  box-shadow: 0 12px 30px -18px rgba(0,0,0,0.6);
+}
+.code-window .titlebar {
+  display: flex; align-items: center; gap: 0.6rem;
+  padding: 0.55rem 0.8rem; background: var(--bg-raised); border-bottom: 1px solid var(--border-soft);
+}
+.code-window .dots { display: flex; gap: 5px; }
+.code-window .dots span { width: 9px; height: 9px; border-radius: 50%; display: block; }
+.code-window .dots span:nth-child(1) { background: #e5646b; }
+.code-window .dots span:nth-child(2) { background: #e3a857; }
+.code-window .dots span:nth-child(3) { background: #4fae4c; }
+.code-window .filename { font-family: var(--font-mono); font-size: 0.76rem; color: var(--text-faint); }
+.code-window .copy-btn {
+  margin-left: auto; font-family: var(--font-mono); font-size: 0.72rem;
+  background: none; border: 1px solid var(--border); color: var(--text-dim);
+  padding: 0.25rem 0.6rem; border-radius: 5px; cursor: pointer;
+}
+.code-window .copy-btn:hover { color: #fff; border-color: var(--node-green); }
+.code-window pre { margin: 0; padding: 1.1rem 1.2rem; overflow-x: auto; }
+.code-window code {
+  background: none; border: none; padding: 0; color: #dbe4ee;
+  font-size: 0.87rem; line-height: 1.65; white-space: pre;
+}
+
+/* minimal manual token colors (no highlighter dependency) */
+.tok-kw { color: #f992a1; }
+.tok-str { color: #a5d97a; }
+.tok-com { color: #6b7484; font-style: italic; }
+.tok-fn { color: #7fc6f0; }
+.tok-num { color: #e3a857; }
+
+/* ==========================================================================
+   Cards / grids
+   ========================================================================== */
+.grid { display: grid; gap: 1.1rem; }
+.grid-2 { grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); }
+.grid-3 { grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); }
+
+.card {
+  background: var(--surface); border: 1px solid var(--border);
+  border-radius: var(--radius-lg); padding: 1.25rem 1.35rem;
+  transition: border-color 0.15s, transform 0.15s;
+}
+.card:hover { border-color: var(--node-green); transform: translateY(-2px); }
+.card h3 { margin-top: 0; font-size: 1.02rem; }
+.card p { color: var(--text-dim); font-size: 0.92rem; margin-bottom: 0; }
+.card .path { font-family: var(--font-mono); font-size: 0.72rem; color: var(--text-faint); display: block; margin-bottom: 0.5rem; }
+
+/* ==========================================================================
+   Tables
+   ========================================================================== */
+table { width: 100%; border-collapse: collapse; margin: 1.5rem 0; font-size: 0.92rem; }
+th, td { text-align: left; padding: 0.65rem 0.8rem; border-bottom: 1px solid var(--border-soft); }
+th { font-family: var(--font-mono); font-size: 0.76rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(--text-faint); }
+tr:hover td { background: var(--surface); }
+
+/* ==========================================================================
+   Badges
+   ========================================================================== */
+.badge {
+  display: inline-block; font-family: var(--font-mono); font-size: 0.7rem;
+  padding: 0.15rem 0.5rem; border-radius: 4px; border: 1px solid var(--border);
+  color: var(--text-dim); margin-right: 0.3rem;
+}
+.badge.core { color: var(--node-green-bright); border-color: rgba(79,174,76,0.4); }
+.badge.stable { color: var(--blue); border-color: rgba(110,168,229,0.4); }
+.badge.exp { color: var(--amber); border-color: rgba(227,168,87,0.4); }
+
+/* ==========================================================================
+   Interview accordion (styled like piping a question into node -e)
+   ========================================================================== */
+.qa-filter {
+  display: flex; flex-wrap: wrap; gap: 0.5rem; margin: 1.5rem 0 2rem;
+}
+.qa-filter button {
+  font-family: var(--font-mono); font-size: 0.78rem; background: var(--surface);
+  border: 1px solid var(--border); color: var(--text-dim); padding: 0.4rem 0.8rem;
+  border-radius: 999px; cursor: pointer;
+}
+.qa-filter button.active { color: var(--bg); background: var(--node-green-bright); border-color: var(--node-green-bright); font-weight: 600; }
+
+.qa {
+  border: 1px solid var(--border); border-radius: var(--radius); margin-bottom: 0.6rem;
+  background: var(--surface); overflow: hidden;
+}
+.qa summary {
+  cursor: pointer; list-style: none; padding: 0.9rem 1.1rem;
+  display: flex; align-items: center; gap: 0.75rem; font-weight: 500;
+}
+.qa summary::-webkit-details-marker { display: none; }
+.qa summary::before { content: "❯"; color: var(--node-green); font-family: var(--font-mono); transition: transform 0.15s; flex-shrink: 0; }
+.qa[open] summary::before { transform: rotate(90deg); }
+.qa summary .lvl { margin-left: auto; flex-shrink: 0; }
+.qa .qa-body { padding: 0 1.1rem 1.1rem 2.35rem; color: var(--text-dim); font-size: 0.94rem; }
+.qa .qa-body p:first-child { margin-top: 0; }
+
+/* ==========================================================================
+   Hero (index page)
+   ========================================================================== */
+.hero { padding: 4.5rem 0 2rem; }
+.hero .kicker { font-family: var(--font-mono); color: var(--node-green-bright); font-size: 0.85rem; letter-spacing: 0.06em; }
+.hero h1 { margin: 0.6rem 0 1rem; }
+.hero .lede { font-size: 1.2rem; }
+.hero-actions { display: flex; gap: 0.9rem; flex-wrap: wrap; margin: 2rem 0; }
+.btn {
+  font-family: var(--font-mono); font-size: 0.88rem; padding: 0.7rem 1.3rem;
+  border-radius: var(--radius); border: 1px solid var(--border); color: var(--text);
+  display: inline-flex; align-items: center; gap: 0.5rem;
+}
+.btn:hover { text-decoration: none; border-color: var(--node-green); }
+.btn.primary { background: var(--node-green); border-color: var(--node-green); color: #0b1a0b; font-weight: 700; }
+.btn.primary:hover { background: var(--node-green-bright); }
+
+.stat-strip { display: flex; flex-wrap: wrap; gap: 2.2rem; margin: 2.5rem 0; padding: 1.4rem 0; border-top: 1px solid var(--border-soft); border-bottom: 1px solid var(--border-soft); }
+.stat-strip .stat b { display: block; font-family: var(--font-display); font-size: 1.6rem; color: #fff; }
+.stat-strip .stat span { font-family: var(--font-mono); font-size: 0.76rem; color: var(--text-faint); }
+
+/* section on landing page listing the file tree as clickable cards */
+.section-title-row { display: flex; align-items: baseline; justify-content: space-between; margin-top: 3.2rem; }
+.section-title-row h2 { margin-top: 0; }
+.section-title-row .idx { font-family: var(--font-mono); color: var(--text-faint); font-size: 0.85rem; }
+
+/* ==========================================================================
+   Prev/next footer nav
+   ========================================================================== */
+.page-nav { display: flex; justify-content: space-between; gap: 1rem; margin-top: 4rem; padding-top: 1.5rem; border-top: 1px solid var(--border-soft); }
+.page-nav a { border: 1px solid var(--border); border-radius: var(--radius); padding: 0.9rem 1.1rem; max-width: 46%; }
+.page-nav a:hover { border-color: var(--node-green); text-decoration: none; }
+.page-nav .dir { display: block; font-family: var(--font-mono); font-size: 0.7rem; color: var(--text-faint); margin-bottom: 0.25rem; }
+.page-nav .next { margin-left: auto; text-align: right; }
+
+footer.site-footer {
+  border-top: 1px solid var(--border-soft); padding: 2.5rem clamp(1.25rem,4vw,4rem);
+  font-family: var(--font-mono); font-size: 0.8rem; color: var(--text-faint);
+  display: flex; justify-content: space-between; flex-wrap: wrap; gap: 1rem;
+}
+
+ul.plain { padding-left: 1.2rem; }
+ul.plain li { margin: 0.4rem 0; color: var(--text-dim); }
+
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  .cursor { animation: none; }
+  .card:hover { transform: none; }
+}

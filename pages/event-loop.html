@@ -1,0 +1,175 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Event Loop, libuv &amp; Async Patterns — nodeJS.ai</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="../css/style.css" />
+</head>
+<body>
+<div id="site-topbar"></div>
+<div class="shell">
+  <nav class="sidebar" id="sidebar"></nav>
+  <main class="content wide">
+
+    <span class="page-kicker">01 · core runtime</span>
+    <h1>Event Loop, libuv &amp; Async Patterns</h1>
+    <p class="lede">This is the topic that separates "I use async/await" from "I understand what my server is doing." Read this twice.</p>
+
+    <h2>The six phases of the event loop</h2>
+    <p>Each iteration of the loop ("tick") runs through fixed phases, each with its own FIFO queue of callbacks:</p>
+    <table>
+      <thead><tr><th>Phase</th><th>What runs here</th></tr></thead>
+      <tbody>
+        <tr><td><strong>timers</strong></td><td><code>setTimeout</code> / <code>setInterval</code> callbacks whose threshold has elapsed</td></tr>
+        <tr><td><strong>pending callbacks</strong></td><td>I/O callbacks deferred from the previous loop iteration (some system errors)</td></tr>
+        <tr><td><strong>idle, prepare</strong></td><td>internal use only</td></tr>
+        <tr><td><strong>poll</strong></td><td>fetches new I/O events; executes I/O callbacks (most of them, here); blocks here if nothing else is scheduled</td></tr>
+        <tr><td><strong>check</strong></td><td><code>setImmediate()</code> callbacks — always run right after the poll phase</td></tr>
+        <tr><td><strong>close callbacks</strong></td><td><code>socket.on('close', ...)</code> and similar cleanup</td></tr>
+      </tbody>
+    </table>
+    <div class="callout">
+      <span class="label">Microtasks aren't a phase — they're a gap</span>
+      Promise callbacks (<code>.then</code>, <code>async/await</code> continuations) and <code>process.nextTick()</code> don't belong to any phase above. They drain <strong>between every single callback</strong>, not just between phases. <code>process.nextTick()</code's queue is fully drained first, then the Promise microtask queue, then control returns to the event loop. This is why <code>process.nextTick</code> can starve I/O if called recursively.
+    </div>
+
+    <h2>Proof: setTimeout(fn, 0) vs setImmediate</h2>
+    <div class="code-window">
+      <div class="titlebar"><div class="dots"><span></span><span></span><span></span></div><span class="filename">order.js</span><button class="copy-btn">copy</button></div>
+      <pre><code>console.log("1: sync");
+
+setTimeout(() => console.log("2: setTimeout"), 0);
+setImmediate(() => console.log("3: setImmediate"));
+
+Promise.resolve().then(() => console.log("4: promise microtask"));
+process.nextTick(() => console.log("5: nextTick"));
+
+console.log("6: sync");
+
+// Output:
+// 1: sync
+// 6: sync
+// 5: nextTick        (nextTick queue drains first)
+// 4: promise microtask
+// 2: setTimeout        <- order with setImmediate is NOT guaranteed
+// 3: setImmediate         at the top level (depends on process startup cost)</code></pre>
+    </div>
+    <div class="callout warn">
+      <span class="label">The one guaranteed ordering</span>
+      Inside an I/O callback (e.g. an <code>fs.readFile</code> callback), <code>setImmediate()</code> is <strong>always</strong> guaranteed to run before <code>setTimeout(fn, 0)</code> — because you're already past the poll phase, and check comes right after it. At the top level of a script, the ordering between them is not guaranteed and depends on process performance. This exact distinction is a favorite interview trap.
+    </div>
+
+    <h2>The four async patterns, evolving</h2>
+    <div class="code-window">
+      <div class="titlebar"><div class="dots"><span></span><span></span><span></span></div><span class="filename">evolution.js</span><button class="copy-btn">copy</button></div>
+      <pre><code>// 1. Callbacks (error-first convention — always (err, data))
+import fs from "node:fs";
+fs.readFile("data.txt", "utf8", (err, data) => {
+  if (err) return console.error(err);
+  console.log(data);
+});
+
+// 2. Promises
+import { readFile } from "node:fs/promises";
+readFile("data.txt", "utf8")
+  .then((data) => console.log(data))
+  .catch((err) => console.error(err));
+
+// 3. async/await — syntax sugar over promises, NOT a new mechanism
+async function loadFile() {
+  try {
+    const data = await readFile("data.txt", "utf8");
+    console.log(data);
+  } catch (err) {
+    console.error(err);
+  }
+}
+
+// 4. util.promisify — bridging old callback APIs
+import { promisify } from "node:util";
+import { exec } from "node:child_process";
+const execAsync = promisify(exec);
+const { stdout } = await execAsync("ls -la");</code></pre>
+    </div>
+
+    <h2>Running things concurrently, correctly</h2>
+    <div class="code-window">
+      <div class="titlebar"><div class="dots"><span></span><span></span><span></span></div><span class="filename">concurrency.js</span><button class="copy-btn">copy</button></div>
+      <pre><code>// WRONG — sequential, each await blocks the next (3x slower than needed)
+const a = await fetchUser(1);
+const b = await fetchUser(2);
+const c = await fetchUser(3);
+
+// RIGHT — fire all three, then wait
+const [a, b, c] = await Promise.all([
+  fetchUser(1), fetchUser(2), fetchUser(3),
+]);
+
+// Promise.allSettled — when you want ALL results even if some fail
+const results = await Promise.allSettled([fetchUser(1), fetchUser(2)]);
+// [{status:'fulfilled', value:...}, {status:'rejected', reason:...}]
+
+// Promise.race — first to settle (resolve OR reject) wins
+const fastest = await Promise.race([fetchUser(1), timeout(2000)]);
+
+// Promise.any — first to FULFILL wins, ignores rejections unless all reject
+const firstSuccess = await Promise.any([mirrorA(), mirrorB(), mirrorC()]);</code></pre>
+    </div>
+
+    <h2>Worker threads vs child processes vs cluster</h2>
+    <table>
+      <thead><tr><th></th><th>worker_threads</th><th>child_process</th><th>cluster</th></tr></thead>
+      <tbody>
+        <tr><td>What it runs</td><td>Another JS thread, same process</td><td>A whole separate OS process (any executable)</td><td>Multiple Node processes running the *same* file</td></tr>
+        <tr><td>Memory</td><td>Can share via <code>SharedArrayBuffer</code></td><td>Fully isolated</td><td>Fully isolated per worker</td></tr>
+        <tr><td>Use it for</td><td>CPU-bound JS work (image processing, big JSON parsing) without blocking the main thread</td><td>Running shell commands, other language scripts, isolating crashes</td><td>Scaling a network server across CPU cores</td></tr>
+      </tbody>
+    </table>
+    <div class="code-window">
+      <div class="titlebar"><div class="dots"><span></span><span></span><span></span></div><span class="filename">worker-main.js</span><button class="copy-btn">copy</button></div>
+      <pre><code>import { Worker } from "node:worker_threads";
+
+const worker = new Worker("./cpu-heavy-task.js", {
+  workerData: { n: 45 },
+});
+worker.on("message", (result) => console.log("Fibonacci:", result));
+worker.on("error", (err) => console.error(err));</code></pre>
+    </div>
+
+    <h2>Interview checkpoint</h2>
+    <details class="qa">
+      <summary>Explain the event loop like you would in a live interview. <span class="badge core">very common</span></summary>
+      <div class="qa-body">
+        <p>Node runs your JS on one thread. When you call something async — a timer, a file read, a network request — Node hands the actual work off (to libuv, the OS, or a thread pool) and immediately keeps executing the rest of your synchronous code. Once that offloaded work finishes, its callback is placed into the appropriate queue. The event loop is the mechanism that, once the call stack is empty, keeps cycling through fixed phases (timers, I/O, close callbacks, etc.), pulling callbacks off their queues and running them — with microtasks (promises, <code>nextTick</code>) draining completely between every single one. That's how a single thread handles thousands of concurrent connections: it's never blocked waiting, it's just efficiently interleaving finished work.</p>
+      </div>
+    </details>
+    <details class="qa">
+      <summary>What's the difference between <code>process.nextTick()</code> and <code>setImmediate()</code>?</summary>
+      <div class="qa-body">
+        <p>They sound similar but run at completely different times. <code>process.nextTick()</code> queues a callback to run immediately after the current operation, before the event loop continues at all — it jumps the entire queue, even ahead of promise microtasks. <code>setImmediate()</code> queues a callback for the "check" phase of the *next* loop iteration, after I/O callbacks in that cycle. Overusing <code>nextTick</code> recursively can starve I/O entirely, which is exactly why it's discouraged for anything but very targeted use.</p>
+      </div>
+    </details>
+    <details class="qa">
+      <summary>Why is Node.js good for I/O-heavy apps but bad for CPU-heavy ones?</summary>
+      <div class="qa-body">
+        <p>I/O-bound work (network calls, disk reads, DB queries) spends almost all its time waiting, not computing — Node offloads that waiting so the single JS thread stays free to handle other requests, which is exactly where the non-blocking model wins. CPU-bound work (image resizing, heavy math, big synchronous loops) occupies the JS thread itself; there's nothing to "wait on" and hand off, so it blocks the event loop and every other pending request stalls behind it. The fix for CPU-bound work is <code>worker_threads</code> or offloading to another service — not the default single-threaded model.</p>
+      </div>
+    </details>
+    <details class="qa">
+      <summary>What happens if you throw inside an async function without a try/catch?</summary>
+      <div class="qa-body">
+        <p>An async function always returns a promise — a thrown error inside it becomes a <em>rejected</em> promise rather than a synchronous throw. If nothing calls <code>.catch()</code> on it (or awaits it inside a try/catch), you get an <strong>unhandled promise rejection</strong>. As of modern Node, unhandled rejections terminate the process by default (this changed from a deprecation warning in older versions) — so silently swallowing them is not an option in production code; you need a global <code>process.on('unhandledRejection', ...)</code> handler as a safety net, and proper try/catch as the actual fix.</p>
+      </div>
+    </details>
+
+    <div id="page-nav"></div>
+  </main>
+</div>
+<div id="site-footer"></div>
+<script src="../js/layout.js"></script>
+<script>initLayout("event-loop");</script>
+</body>
+</html>

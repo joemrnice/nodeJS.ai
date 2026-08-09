@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>File System (fs) Deep Dive — nodeJS.ai</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="../css/style.css" />
+</head>
+<body>
+<div id="site-topbar"></div>
+<div class="shell">
+  <nav class="sidebar" id="sidebar"></nav>
+  <main class="content wide">
+
+    <span class="page-kicker">01 · core runtime</span>
+    <h1>File System (fs) Deep Dive</h1>
+    <p class="lede">Three ways to do the same read, one path module you should never hand-roll, and the file-watching API everyone reaches for eventually.</p>
+
+    <h2>Three APIs, one module — pick deliberately</h2>
+    <div class="code-window">
+      <div class="titlebar"><div class="dots"><span></span><span></span><span></span></div><span class="filename">fs-flavors.js</span><button class="copy-btn">copy</button></div>
+      <pre><code>// 1. Synchronous — blocks the event loop until done.
+//    Fine for one-off CLI scripts and startup config loading. Never in a request handler.
+import { readFileSync } from "node:fs";
+const config = JSON.parse(readFileSync("./config.json", "utf8"));
+
+// 2. Callback — the original async API, error-first convention.
+import { readFile } from "node:fs";
+readFile("./config.json", "utf8", (err, data) => {
+  if (err) throw err;
+  console.log(JSON.parse(data));
+});
+
+// 3. Promise-based — the modern default for anything async in app code.
+import { readFile as readFileAsync } from "node:fs/promises";
+const data = await readFileAsync("./config.json", "utf8");
+console.log(JSON.parse(data));</code></pre>
+    </div>
+    <div class="callout warn">
+      <span class="label">The one rule that matters</span>
+      Never call a <code>*Sync</code> fs function inside an HTTP request handler. It blocks the single JS thread — meaning every other concurrent request on the server stalls until that disk read finishes. Reserve sync APIs for startup-time code that runs once, before the server accepts traffic.
+    </div>
+
+    <h2>Common operations, promise-based</h2>
+    <div class="code-window">
+      <div class="titlebar"><div class="dots"><span></span><span></span><span></span></div><span class="filename">fs-operations.js</span><button class="copy-btn">copy</button></div>
+      <pre><code>import {
+  readFile, writeFile, appendFile, mkdir, rm, rename, stat, readdir,
+} from "node:fs/promises";
+
+await writeFile("out.txt", "hello\n");
+await appendFile("out.txt", "world\n");
+await mkdir("logs/archive", { recursive: true }); // like `mkdir -p`
+await rename("out.txt", "final.txt");
+
+const entries = await readdir("./src", { withFileTypes: true });
+for (const entry of entries) {
+  console.log(entry.name, entry.isDirectory() ? "(dir)" : "(file)");
+}
+
+const info = await stat("final.txt");
+console.log(info.size, info.isFile(), info.mtime);
+
+await rm("logs/archive", { recursive: true, force: true }); // like `rm -rf`</code></pre>
+    </div>
+
+    <h2>Paths: always use the path module</h2>
+    <p>Hand-building paths with string concatenation breaks the moment your code runs on Windows (<code>\</code> vs <code>/</code>) or hits a relative-path edge case. <code>node:path</code> exists specifically so you never do that.</p>
+    <div class="code-window">
+      <div class="titlebar"><div class="dots"><span></span><span></span><span></span></div><span class="filename">paths.js</span><button class="copy-btn">copy</button></div>
+      <pre><code>import path from "node:path";
+
+path.join("users", "joe", "../joseph", "file.txt");
+// "users/joseph/file.txt"  — normalizes ".." and slashes, cross-platform
+
+path.resolve("src", "index.js");
+// "/absolute/path/to/cwd/src/index.js" — always returns an absolute path
+
+path.extname("archive.tar.gz");   // ".gz"
+path.basename("/a/b/file.txt");   // "file.txt"
+path.dirname("/a/b/file.txt");    // "/a/b"
+path.parse("/a/b/file.txt");
+// { root: '/', dir: '/a/b', base: 'file.txt', ext: '.txt', name: 'file' }
+
+path.sep;  // "/" on POSIX, "\\" on Windows — never hardcode a slash</code></pre>
+    </div>
+
+    <h2>Watching files</h2>
+    <div class="code-window">
+      <div class="titlebar"><div class="dots"><span></span><span></span><span></span></div><span class="filename">watch.js</span><button class="copy-btn">copy</button></div>
+      <pre><code>import { watch } from "node:fs";
+
+const watcher = watch("./src", { recursive: true }, (eventType, filename) => {
+  // eventType is "rename" (create/delete/rename) or "change" (content edit)
+  console.log(`${eventType}: ${filename}`);
+});
+
+// fs.watch is thin OS-level wrapper (inotify/FSEvents/ReadDirectoryChangesW) —
+// behavior differs subtly across platforms. For production-grade watching
+// (debouncing, ignoring node_modules, cross-platform consistency),
+// reach for the "chokidar" package instead of raw fs.watch.</code></pre>
+    </div>
+
+    <h2>Streaming large files instead of reading them whole</h2>
+    <p>Covered in depth on the streams page — the short version for fs specifically:</p>
+    <div class="code-window">
+      <div class="titlebar"><div class="dots"><span></span><span></span><span></span></div><span class="filename">stream-file.js</span><button class="copy-btn">copy</button></div>
+      <pre><code>import { createReadStream } from "node:fs";
+
+const stream = createReadStream("huge.csv", {
+  encoding: "utf8",
+  highWaterMark: 64 * 1024, // 64KB chunks
+});
+
+for await (const chunk of stream) {
+  // async iteration over a readable stream — clean, modern syntax
+  process.stdout.write(chunk.length + " bytes\n");
+}</code></pre>
+    </div>
+
+    <h2>Interview checkpoint</h2>
+    <details class="qa">
+      <summary>Why would you ever use the synchronous fs API in a server codebase?</summary>
+      <div class="qa-body">
+        <p>Only for work that happens once, at process startup, before the server is accepting requests — reading a config file, loading environment-specific settings, validating that a required directory exists. At that point there's nothing else the event loop needs to be doing, so blocking briefly costs nothing. The moment code executes per-request, sync fs calls become a bottleneck that serializes every concurrent request behind each other.</p>
+      </div>
+    </details>
+    <details class="qa">
+      <summary><code>path.join</code> vs <code>path.resolve</code> — what's the actual difference?</summary>
+      <div class="qa-body">
+        <p><code>path.join()</code> just concatenates segments and normalizes the result (collapsing <code>..</code> and extra slashes) — it can return a relative path if the inputs are relative. <code>path.resolve()</code> processes segments right-to-left as if each were a <code>cd</code> command, and always returns an <strong>absolute</strong> path, prepending the current working directory if none of the segments were already absolute. Use <code>join</code> when building a path from known relative pieces; use <code>resolve</code> when you need a guaranteed absolute path to hand to something like <code>fs.readFile</code>.</p>
+      </div>
+    </details>
+
+    <div id="page-nav"></div>
+  </main>
+</div>
+<div id="site-footer"></div>
+<script src="../js/layout.js"></script>
+<script>initLayout("fs");</script>
+</body>
+</html>

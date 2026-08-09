@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Testing — nodeJS.ai</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="../css/style.css" />
+</head>
+<body>
+<div id="site-topbar"></div>
+<div class="shell">
+  <nav class="sidebar" id="sidebar"></nav>
+  <main class="content wide">
+
+    <span class="page-kicker">03 · quality</span>
+    <h1>Testing</h1>
+    <p class="lede">Node shipped a real built-in test runner in v18+ — you no longer need a third-party framework just to write tests, though Jest is still common in existing codebases.</p>
+
+    <h2>The built-in runner: <code>node:test</code></h2>
+    <div class="code-window">
+      <div class="titlebar"><div class="dots"><span></span><span></span><span></span></div><span class="filename">math.test.js</span><button class="copy-btn">copy</button></div>
+      <pre><code>import { test, describe, before, after } from "node:test";
+import assert from "node:assert/strict";
+import { add } from "./math.js";
+
+describe("add()", () => {
+  before(() => console.log("runs once before this describe block"));
+  after(() => console.log("runs once after"));
+
+  test("adds two positive numbers", () => {
+    assert.equal(add(2, 3), 5);
+  });
+
+  test("handles negative numbers", () => {
+    assert.equal(add(-2, -3), -5);
+  });
+
+  test("throws on non-numeric input", () => {
+    assert.throws(() => add("a", 1), /must be a number/);
+  });
+});
+
+// run it:
+// node --test
+// node --test --watch          (re-run on change)
+// node --test --experimental-test-coverage   (coverage report)</code></pre>
+    </div>
+
+    <h2>Jest — still the most common in existing projects</h2>
+    <div class="code-window">
+      <div class="titlebar"><div class="dots"><span></span><span></span><span></span></div><span class="filename">math.jest.test.js</span><button class="copy-btn">copy</button></div>
+      <pre><code>import { add } from "./math.js";
+
+describe("add()", () => {
+  test("adds two numbers", () => {
+    expect(add(2, 3)).toBe(5);
+  });
+
+  test("async example", async () => {
+    await expect(fetchUser(1)).resolves.toMatchObject({ id: 1 });
+  });
+});
+
+// mocking a module dependency entirely:
+jest.mock("./db.js");
+import { getUser } from "./db.js";
+getUser.mockResolvedValue({ id: 1, name: "Ada" });</code></pre>
+    </div>
+
+    <h2>Testing HTTP endpoints with Supertest</h2>
+    <div class="code-window">
+      <div class="titlebar"><div class="dots"><span></span><span></span><span></span></div><span class="filename">users.test.js</span><button class="copy-btn">copy</button></div>
+      <pre><code>import { test } from "node:test";
+import assert from "node:assert/strict";
+import request from "supertest";
+import { app } from "./app.js"; // your Express/Fastify app, NOT server.listen()
+
+test("POST /users creates a user", async () => {
+  const res = await request(app)
+    .post("/users")
+    .send({ name: "Ada Lovelace" })
+    .expect("Content-Type", /json/)
+    .expect(201);
+
+  assert.equal(res.body.name, "Ada Lovelace");
+  assert.ok(res.body.id);
+});
+
+test("GET /users/:id returns 404 for missing user", async () => {
+  await request(app).get("/users/9999").expect(404);
+});
+// Supertest spins the app up on an ephemeral port internally — you
+// never call app.listen() yourself in the test file.</code></pre>
+    </div>
+
+    <h2>Unit vs integration vs e2e — where to spend your effort</h2>
+    <table>
+      <thead><tr><th>Type</th><th>Tests</th><th>Speed</th><th>Typical ratio</th></tr></thead>
+      <tbody>
+        <tr><td>Unit</td><td>A single function/module in isolation, dependencies mocked</td><td>Fast (ms)</td><td>Most of your suite</td></tr>
+        <tr><td>Integration</td><td>Multiple modules together — a route hitting a real (test) database</td><td>Medium</td><td>A meaningful chunk, especially around boundaries</td></tr>
+        <tr><td>End-to-end</td><td>The whole system as a user would use it</td><td>Slow</td><td>A small number, covering critical paths only</td></tr>
+      </tbody>
+    </table>
+    <div class="callout">
+      <span class="label">The testing pyramid, in one sentence</span>
+      Lots of fast unit tests, a solid layer of integration tests at your real boundaries (HTTP, database), and just enough e2e tests to catch what only shows up when everything runs together — inverting that ratio is the most common reason test suites become slow and flaky.
+    </div>
+
+    <h2>Mocking a dependency without a library</h2>
+    <div class="code-window">
+      <div class="titlebar"><div class="dots"><span></span><span></span><span></span></div><span class="filename">manual-mock.js</span><button class="copy-btn">copy</button></div>
+      <pre><code>// Dependency injection makes mocking trivial without any mocking library —
+// pass the dependency in instead of importing it directly inside the function.
+async function getUserGreeting(userId, userRepo) {
+  const user = await userRepo.findById(userId);
+  return `Hello, ${user.name}`;
+}
+
+// in the test:
+const fakeRepo = { findById: async (id) => ({ id, name: "Test User" }) };
+const greeting = await getUserGreeting(1, fakeRepo);
+assert.equal(greeting, "Hello, Test User");</code></pre>
+    </div>
+
+    <h2>Interview checkpoint</h2>
+    <details class="qa">
+      <summary>What's the difference between a mock, a stub, and a spy?</summary>
+      <div class="qa-body">
+        <p>A <strong>stub</strong> replaces a function with one that returns canned data — it doesn't care how it was called, just what it returns. A <strong>spy</strong> wraps a real (or fake) function and records how it was called — arguments, call count — without necessarily changing its behavior, so you can assert "was this called with the right arguments." A <strong>mock</strong> combines both: pre-programmed behavior plus built-in expectations about how it should be called, often with the test failing automatically if those expectations aren't met. In casual usage people say "mock" for all three, but the distinction shows up in library APIs (e.g. Sinon separates them explicitly).</p>
+      </div>
+    </details>
+    <details class="qa">
+      <summary>Why would you use dependency injection instead of a mocking library like <code>jest.mock()</code>?</summary>
+      <div class="qa-body">
+        <p>Module-level mocking (like <code>jest.mock()</code>) works by intercepting the module system itself, which is powerful but somewhat "magic" — it can hide what's actually being replaced and behaves differently across test runners and ESM vs CJS. Dependency injection — passing collaborators as arguments or constructor params instead of importing them directly — makes dependencies explicit and testable with plain objects, no special tooling required, and works identically regardless of module system. The trade-off is more boilerplate in wiring dependencies together in real application code.</p>
+      </div>
+    </details>
+
+    <div id="page-nav"></div>
+  </main>
+</div>
+<div id="site-footer"></div>
+<script src="../js/layout.js"></script>
+<script>initLayout("testing");</script>
+</body>
+</html>

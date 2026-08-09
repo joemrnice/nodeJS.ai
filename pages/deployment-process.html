@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Process Management &amp; Deployment — nodeJS.ai</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="../css/style.css" />
+</head>
+<body>
+<div id="site-topbar"></div>
+<div class="shell">
+  <nav class="sidebar" id="sidebar"></nav>
+  <main class="content wide">
+
+    <span class="page-kicker">04 · production</span>
+    <h1>Process Management &amp; Deployment</h1>
+    <p class="lede">Code that runs correctly on your laptop and code that survives a rolling deploy at 2am are different disciplines. This is the second one.</p>
+
+    <h2>Graceful shutdown — the single most-skipped production detail</h2>
+    <div class="code-window">
+      <div class="titlebar"><div class="dots"><span></span><span></span><span></span></div><span class="filename">server.js</span><button class="copy-btn">copy</button></div>
+      <pre><code>const server = app.listen(3000);
+
+async function shutdown(signal) {
+  console.log(`${signal} received, shutting down gracefully`);
+
+  server.close(() => console.log("HTTP server closed"));
+  // stop accepting NEW connections immediately, but let in-flight
+  // requests finish naturally instead of dropping them mid-response
+
+  await db.end();           // close database pool
+  await redis.quit();        // close cache connections
+
+  process.exit(0);
+}
+
+process.on("SIGTERM", () => shutdown("SIGTERM")); // sent by Docker/Kubernetes stop
+process.on("SIGINT", () => shutdown("SIGINT"));    // Ctrl+C locally</code></pre>
+    </div>
+    <div class="callout warn">
+      <span class="label">Why this matters more than it seems</span>
+      Without this, every deploy or autoscale-down event kills in-flight requests mid-response — users see connection resets during every single release. Orchestrators send <code>SIGTERM</code> and then wait a grace period (Kubernetes defaults to 30s) before force-killing with <code>SIGKILL</code>; your app needs to actually finish up inside that window.
+    </div>
+
+    <h2>PM2 — the most common process manager for bare-metal/VM deploys</h2>
+    <div class="code-window">
+      <div class="titlebar"><div class="dots"><span></span><span></span><span></span></div><span class="filename">ecosystem.config.js</span><button class="copy-btn">copy</button></div>
+      <pre><code>module.exports = {
+  apps: [{
+    name: "api",
+    script: "./src/index.js",
+    instances: "max",       // one process per CPU core, PM2's own clustering
+    exec_mode: "cluster",
+    env_production: { NODE_ENV: "production", PORT: 3000 },
+    max_memory_restart: "500M", // auto-restart if a leak grows past this
+    watch: false,                // never true in production
+  }],
+};</code></pre>
+    </div>
+    <div class="code-window">
+      <div class="titlebar"><div class="dots"><span></span><span></span><span></span></div><span class="filename">terminal</span><button class="copy-btn">copy</button></div>
+      <pre><code>pm2 start ecosystem.config.js --env production
+pm2 logs api
+pm2 monit          # live CPU/memory dashboard
+pm2 reload api       # zero-downtime reload, one worker at a time
+pm2 startup && pm2 save  # survive server reboots</code></pre>
+    </div>
+
+    <h2>Docker — the standard packaging unit</h2>
+    <div class="code-window">
+      <div class="titlebar"><div class="dots"><span></span><span></span><span></span></div><span class="filename">Dockerfile</span><button class="copy-btn">copy</button></div>
+      <pre><code># --- build stage ---
+FROM node:20-alpine AS build
+WORKDIR /app
+COPY package*.json ./
+RUN npm ci
+COPY . .
+RUN npm run build
+
+# --- runtime stage: only what's needed to RUN, not build ---
+FROM node:20-alpine
+WORKDIR /app
+ENV NODE_ENV=production
+COPY package*.json ./
+RUN npm ci --omit=dev
+COPY --from=build /app/dist ./dist
+
+USER node                     # never run as root in the container
+EXPOSE 3000
+CMD ["node", "dist/index.js"]</code></pre>
+    </div>
+    <div class="callout">
+      <span class="label">Why multi-stage builds</span>
+      The build stage has TypeScript, dev dependencies, and source maps — none of which need to exist in the image that actually runs in production. Multi-stage builds keep the final image small (smaller attack surface, faster deploys) by only copying the compiled output across, not the entire build toolchain.
+    </div>
+
+    <h2>Health checks — how orchestrators know you're alive</h2>
+    <div class="code-window">
+      <div class="titlebar"><div class="dots"><span></span><span></span><span></span></div><span class="filename">health.js</span><button class="copy-btn">copy</button></div>
+      <pre><code>// Liveness: "is the process itself still running / not deadlocked?"
+app.get("/healthz", (req, res) => res.status(200).send("ok"));
+
+// Readiness: "can this instance actually serve traffic right now?"
+// — check the things a request would actually need
+app.get("/readyz", async (req, res) => {
+  try {
+    await db.query("SELECT 1");
+    res.status(200).send("ready");
+  } catch {
+    res.status(503).send("not ready"); // e.g. still connecting to DB on startup
+  }
+});</code></pre>
+    </div>
+
+    <h2>Environment-based configuration</h2>
+    <div class="code-window">
+      <div class="titlebar"><div class="dots"><span></span><span></span><span></span></div><span class="filename">config.js</span><button class="copy-btn">copy</button></div>
+      <pre><code>const required = ["DATABASE_URL", "JWT_SECRET"];
+for (const key of required) {
+  if (!process.env[key]) {
+    throw new Error(`Missing required env var: ${key}`);
+    // fail LOUDLY at startup, not silently three requests into production
+  }
+}
+
+export const config = {
+  port: Number(process.env.PORT) || 3000,
+  isProd: process.env.NODE_ENV === "production",
+  dbUrl: process.env.DATABASE_URL,
+};</code></pre>
+    </div>
+
+    <h2>Interview checkpoint</h2>
+    <details class="qa">
+      <summary>What's the difference between a liveness probe and a readiness probe?</summary>
+      <div class="qa-body">
+        <p>A liveness check answers "should this process be killed and restarted?" — it should only fail if the process is genuinely stuck (deadlocked, unrecoverable state), because failing it triggers a restart. A readiness check answers "should traffic be routed to this instance right now?" — it can legitimately fail temporarily (still connecting to the database on startup, or intentionally draining before shutdown) without needing a restart; the orchestrator just stops sending it new requests until it passes again. Conflating the two — failing liveness for a transient issue — causes unnecessary restart loops.</p>
+      </div>
+    </details>
+    <details class="qa">
+      <summary>Why do you need graceful shutdown handling if the orchestrator restarts crashed containers automatically anyway?</summary>
+      <div class="qa-body">
+        <p>Auto-restart handles crashes, but a normal deploy or scale-down isn't a crash — it's an intentional <code>SIGTERM</code> asking the process to stop cleanly. Without a handler for it, the default behavior kills the process (and any in-flight requests) the moment the grace period is up, or immediately depending on configuration — meaning every routine deploy causes visible errors for whoever's mid-request at that instant. Graceful shutdown is about making planned, everyday operations invisible to users, not about crash recovery.</p>
+      </div>
+    </details>
+
+    <div id="page-nav"></div>
+  </main>
+</div>
+<div id="site-footer"></div>
+<script src="../js/layout.js"></script>
+<script>initLayout("deployment");</script>
+</body>
+</html>

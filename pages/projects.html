@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Hands-on Projects — nodeJS.ai</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="../css/style.css" />
+</head>
+<body>
+<div id="site-topbar"></div>
+<div class="shell">
+  <nav class="sidebar" id="sidebar"></nav>
+  <main class="content wide">
+
+    <span class="page-kicker">05 · practice</span>
+    <h1>Hands-on Projects</h1>
+    <p class="lede">Reading is not the same as building. Each project below has a spec, a suggested build order, and the modules from this guide it exercises — do them roughly in order, each one leans on the last.</p>
+
+    <div class="grid grid-2">
+
+      <div class="card">
+        <span class="path">01 · beginner</span>
+        <h3>CLI task tracker</h3>
+        <p style="margin-bottom:0.8rem">A command-line to-do list that persists to a JSON file on disk. No dependencies beyond Node core.</p>
+        <ul class="plain" style="font-size:0.88rem">
+          <li>Uses: <code>fs/promises</code>, <code>process.argv</code>, <code>path</code></li>
+          <li><code>tracker add "buy milk"</code> / <code>tracker list</code> / <code>tracker done 2</code></li>
+          <li>Stretch: colorize output, add due dates, publish it to npm as a real global CLI (<code>"bin"</code> field)</li>
+        </ul>
+      </div>
+
+      <div class="card">
+        <span class="path">02 · beginner</span>
+        <h3>File organizer</h3>
+        <p style="margin-bottom:0.8rem">Watches a downloads folder and automatically sorts files into subfolders by extension.</p>
+        <ul class="plain" style="font-size:0.88rem">
+          <li>Uses: <code>fs.watch</code>, <code>path.extname</code>, <code>fs.rename</code></li>
+          <li>Handle name collisions (don't silently overwrite)</li>
+          <li>Stretch: make the extension→folder mapping configurable via a JSON rules file</li>
+        </ul>
+      </div>
+
+      <div class="card">
+        <span class="path">03 · intermediate</span>
+        <h3>Rate-limited REST API</h3>
+        <p style="margin-bottom:0.8rem">A small "notes" API — CRUD endpoints, input validation, and your own rate limiter (before reaching for a library).</p>
+        <ul class="plain" style="font-size:0.88rem">
+          <li>Uses: <code>node:http</code> or Express, <code>zod</code> validation, an in-memory token-bucket rate limiter</li>
+          <li>Return proper status codes: 201 on create, 404 on missing, 429 when rate-limited</li>
+          <li>Stretch: swap the in-memory rate limiter for Redis so it works across multiple instances</li>
+        </ul>
+      </div>
+
+      <div class="card">
+        <span class="path">04 · intermediate</span>
+        <h3>Log file analyzer (streams)</h3>
+        <p style="margin-bottom:0.8rem">Reads a multi-gigabyte access log without loading it into memory, and reports top IPs, status code breakdown, and requests per minute.</p>
+        <ul class="plain" style="font-size:0.88rem">
+          <li>Uses: <code>createReadStream</code>, <code>readline</code> or a custom Transform, <code>node:stream/promises</code> pipeline</li>
+          <li>Constraint: memory usage should stay flat regardless of file size — verify with <code>process.memoryUsage()</code></li>
+          <li>Stretch: pipe through <code>zlib.createGunzip()</code> to read <code>.gz</code> logs directly</li>
+        </ul>
+      </div>
+
+      <div class="card">
+        <span class="path">05 · advanced</span>
+        <h3>Real-time chat server</h3>
+        <p style="margin-bottom:0.8rem">WebSocket-based chat with rooms, using raw <code>ws</code> (not Socket.IO, to actually understand the protocol first).</p>
+        <ul class="plain" style="font-size:0.88rem">
+          <li>Uses: the <code>ws</code> package, an Express server for the HTTP upgrade handshake, an in-memory room registry</li>
+          <li>Handle disconnects and broadcast presence changes to the room</li>
+          <li>Stretch: horizontal scaling — publish messages through Redis pub/sub so multiple server instances stay in sync</li>
+        </ul>
+      </div>
+
+      <div class="card">
+        <span class="path">06 · advanced</span>
+        <h3>Background job queue</h3>
+        <p style="margin-bottom:0.8rem">A worker-thread-powered job queue that processes CPU-heavy tasks (e.g. image resizing) without blocking the API's event loop.</p>
+        <ul class="plain" style="font-size:0.88rem">
+          <li>Uses: <code>worker_threads</code>, a queue data structure, graceful shutdown that waits for in-flight jobs</li>
+          <li>API enqueues a job and returns immediately; a separate endpoint polls job status</li>
+          <li>Stretch: swap your hand-rolled queue for BullMQ backed by Redis, and compare the API design</li>
+        </ul>
+      </div>
+
+    </div>
+
+    <div class="callout info" style="margin-top:2.5rem;">
+      <span class="label">How to actually get value from these</span>
+      Build each one without copying a tutorial's exact code — re-derive the approach from the concept pages in this repo. Then, for extra rigor, write down the interview question you'd expect about the trickiest part of what you just built. That's usually the same question this repo already has an answer for.
+    </div>
+
+    <div id="page-nav"></div>
+  </main>
+</div>
+<div id="site-footer"></div>
+<script src="../js/layout.js"></script>
+<script>initLayout("projects");</script>
+</body>
+</html>

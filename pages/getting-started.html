@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Getting Started &amp; Runtime Internals — nodeJS.ai</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="../css/style.css" />
+</head>
+<body>
+<div id="site-topbar"></div>
+<div class="shell">
+  <nav class="sidebar" id="sidebar"></nav>
+  <main class="content wide">
+
+    <span class="page-kicker">00 · foundations</span>
+    <h1>Getting Started &amp; Runtime Internals</h1>
+    <p class="lede">Before you write a single route, know what's actually running your code. This page covers what Node.js is under the hood, how to install and manage versions sanely, and the REPL habits worth building early.</p>
+
+    <div class="cmd-line">node --version<span class="cursor"></span></div>
+
+    <h2>What Node.js actually is</h2>
+    <p>Node.js is <strong>not a language</strong> — it's a runtime. It takes the V8 JavaScript engine (the same one in Chrome), and bolts on:</p>
+    <ul class="plain">
+      <li><strong>libuv</strong> — a C library that provides the event loop, thread pool, and async I/O (file system, DNS, some crypto) on every OS.</li>
+      <li><strong>Core C++ bindings</strong> — glue code exposing OS-level features (networking, file system, streams) to JavaScript.</li>
+      <li><strong>A set of built-in JS modules</strong> — <code>fs</code>, <code>http</code>, <code>path</code>, <code>crypto</code>, etc. — written partly in JS, partly delegating to C++.</li>
+    </ul>
+    <div class="callout">
+      <span class="label">Mental model</span>
+      V8 executes your JavaScript on a single thread. Anything that would block that thread — reading a file, a DNS lookup, a network call — gets handed off to libuv, which either uses the OS's native async APIs or a background thread pool, and calls your callback when it's done. Node itself doesn't run your code in parallel; it delegates the waiting.
+    </div>
+
+    <h2>Installing &amp; managing versions</h2>
+    <p>Never install Node globally from a single fixed installer if you can help it — projects pin different versions. Use a version manager.</p>
+    <div class="code-window">
+      <div class="titlebar"><div class="dots"><span></span><span></span><span></span></div><span class="filename">terminal</span><button class="copy-btn">copy</button></div>
+      <pre><code># macOS / Linux — nvm (Node Version Manager)
+curl -o- https://raw.githubusercontent.com/nvm-sh/nvm/v0.40.0/install.sh | bash
+
+nvm install --lts        # install latest Long-Term-Support release
+nvm install 20            # install a specific major version
+nvm use 20                 # switch the current shell to it
+nvm alias default 20       # make it the default for new shells
+
+# Windows — nvm-windows, or fnm (fast, cross-platform, Rust-based)
+fnm install --lts
+fnm use lts-latest</code></pre>
+    </div>
+
+    <table>
+      <thead><tr><th>Release line</th><th>Status</th><th>Use it when</th></tr></thead>
+      <tbody>
+        <tr><td>Current</td><td>Latest features, 6-month cycle</td><td>You want to try new APIs; not for production</td></tr>
+        <tr><td>LTS (Long-Term Support)</td><td>Even-numbered majors (18, 20, 22…)</td><td>Almost always — this is the production default</td></tr>
+        <tr><td>Maintenance</td><td>Security fixes only</td><td>Legacy apps you can't upgrade yet</td></tr>
+      </tbody>
+    </table>
+
+    <h2>Your first server, without a framework</h2>
+    <p>Understand raw <code>http</code> before you reach for Express — it demystifies everything the framework is doing for you.</p>
+    <div class="code-window">
+      <div class="titlebar"><div class="dots"><span></span><span></span><span></span></div><span class="filename">server.js</span><button class="copy-btn">copy</button></div>
+      <pre><code>import { createServer } from "node:http";
+
+const server = createServer((req, res) => {
+  if (req.url === "/" && req.method === "GET") {
+    res.writeHead(200, { "Content-Type": "application/json" });
+    res.end(JSON.stringify({ message: "Hello from raw Node.js" }));
+    return;
+  }
+  res.writeHead(404, { "Content-Type": "application/json" });
+  res.end(JSON.stringify({ error: "Not found" }));
+});
+
+server.listen(3000, () => {
+  console.log("Listening on http://localhost:3000");
+});</code></pre>
+    </div>
+    <div class="callout info">
+      <span class="label">Note the <code>node:</code> prefix</span>
+      Since Node 16+, built-in modules can be imported as <code>node:http</code>, <code>node:fs</code>, etc. It's optional for CommonJS core modules but makes intent explicit and is <strong>required</strong> for some newer built-ins. Prefer it in new code — it also disambiguates instantly from an npm package of the same name.
+    </div>
+
+    <h2>The REPL is a real tool, not a toy</h2>
+    <p>Run <code>node</code> with no arguments to drop into the REPL (Read-Eval-Print-Loop). It's genuinely useful for testing a regex, checking an API shape, or reading docs offline via <code>.help</code>.</p>
+    <div class="code-window">
+      <div class="titlebar"><div class="dots"><span></span><span></span><span></span></div><span class="filename">repl</span><button class="copy-btn">copy</button></div>
+      <pre><code>$ node
+Welcome to Node.js v22.x
+Type ".help" for more information.
+&gt; .editor          // multi-line paste mode, Ctrl-D to run
+&gt; const os = require("node:os")
+&gt; os.cpus().length
+8
+&gt; _                // underscore always holds the last result
+&gt; .exit            // or Ctrl-D</code></pre>
+    </div>
+
+    <h2>Running scripts &amp; passing arguments</h2>
+    <div class="code-window">
+      <div class="titlebar"><div class="dots"><span></span><span></span><span></span></div><span class="filename">terminal</span><button class="copy-btn">copy</button></div>
+      <pre><code>node app.js --port=4000 arg1 arg2
+
+# inside app.js
+console.log(process.argv);
+// [ '/path/to/node', '/path/to/app.js', '--port=4000', 'arg1', 'arg2' ]
+
+# env vars
+PORT=4000 node app.js
+console.log(process.env.PORT); // "4000"
+
+# useful runtime flags
+node --watch app.js        # auto-restart on file change (built in since v18.11)
+node --env-file=.env app.js  # load a .env file natively (since v20.6, no dotenv needed)
+node --inspect app.js       # attach Chrome DevTools debugger</code></pre>
+    </div>
+
+    <h2>How Node picks a JS "flavor": script vs module</h2>
+    <p>Covered in full on the next page, but the short version: Node decides whether a <code>.js</code> file is CommonJS or an ES module based on the nearest <code>package.json</code>'s <code>"type"</code> field, or the file extension (<code>.cjs</code> / <code>.mjs</code> always win).</p>
+
+    <h2>Interview checkpoint</h2>
+    <details class="qa">
+      <summary>Is Node.js single-threaded? <span class="badge core">common</span></summary>
+      <div class="qa-body">
+        <p>Partially — and that nuance is the actual answer. Your JavaScript executes on a single main thread. But Node itself uses a <strong>thread pool</strong> (via libuv, default size 4) for certain blocking operations — some file system calls, DNS lookups with <code>dns.lookup</code>, and some crypto functions like <code>pbkdf2</code>. Network I/O typically uses the OS's async facilities (epoll/kqueue/IOCP) and doesn't need the thread pool at all. So: single-threaded execution model, multi-threaded under the hood for specific operations.</p>
+      </div>
+    </details>
+    <details class="qa">
+      <summary>What's the difference between Node.js and the browser as a JS runtime?</summary>
+      <div class="qa-body">
+        <p>Both use a JS engine (usually V8) plus host APIs. The browser gives you the DOM, <code>window</code>, <code>fetch</code>, and a security sandbox tied to the page origin. Node gives you <code>fs</code>, <code>http</code>, <code>process</code>, full OS access, and no DOM at all. The event loop concept is shared conceptually but the implementations differ — Node's is built on libuv with distinct phases; browsers implement their own per spec.</p>
+      </div>
+    </details>
+
+    <div id="page-nav"></div>
+  </main>
+</div>
+<div id="site-footer"></div>
+<script src="../js/layout.js"></script>
+<script>initLayout("getting-started");</script>
+</body>
+</html>

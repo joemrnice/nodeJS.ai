@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Error Handling &amp; Debugging — nodeJS.ai</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="../css/style.css" />
+</head>
+<body>
+<div id="site-topbar"></div>
+<div class="shell">
+  <nav class="sidebar" id="sidebar"></nav>
+  <main class="content wide">
+
+    <span class="page-kicker">03 · quality</span>
+    <h1>Error Handling &amp; Debugging</h1>
+    <p class="lede">The difference between an app that degrades gracefully and one that falls over at 3am usually comes down to how deliberately errors were categorized.</p>
+
+    <h2>Operational vs programmer errors — the split that matters</h2>
+    <table>
+      <thead><tr><th></th><th>Operational errors</th><th>Programmer errors</th></tr></thead>
+      <tbody>
+        <tr><td>What it is</td><td>Expected failure in a running system — bad input, network timeout, DB down, file not found</td><td>A bug — calling <code>undefined.foo</code>, wrong argument types, a broken invariant</td></tr>
+        <tr><td>Response</td><td>Catch it, respond meaningfully (4xx to the client, retry, fallback)</td><td>Let it crash — the process is in an unknown state, don't guess</td></tr>
+        <tr><td>Example</td><td><code>ECONNREFUSED</code>, a 404 for a missing resource</td><td><code>TypeError: Cannot read properties of undefined</code></td></tr>
+      </tbody>
+    </table>
+    <div class="callout">
+      <span class="label">Why "let it crash" is the right call for programmer errors</span>
+      Trying to keep a process alive after a genuine bug corrupts state means every subsequent request runs against an application in an unknown, unverified condition — often worse than an outage. The standard production pattern is: crash fast, let a process manager (PM2, Docker, Kubernetes) restart a clean process, and alert on it. That's very different from operational errors, which are a normal, expected part of running a networked service and should never crash the process.
+    </div>
+
+    <h2>Custom error classes</h2>
+    <div class="code-window">
+      <div class="titlebar"><div class="dots"><span></span><span></span><span></span></div><span class="filename">errors.js</span><button class="copy-btn">copy</button></div>
+      <pre><code>class AppError extends Error {
+  constructor(message, statusCode, isOperational = true) {
+    super(message);
+    this.name = this.constructor.name;
+    this.statusCode = statusCode;
+    this.isOperational = isOperational; // flag used by the global handler
+    Error.captureStackTrace(this, this.constructor); // excludes constructor from trace
+  }
+}
+
+class NotFoundError extends AppError {
+  constructor(resource) {
+    super(`${resource} not found`, 404);
+  }
+}
+
+class ValidationError extends AppError {
+  constructor(message) {
+    super(message, 400);
+  }
+}
+
+// usage
+if (!user) throw new NotFoundError("User");</code></pre>
+    </div>
+
+    <h2>The global safety nets — last resort, not a strategy</h2>
+    <div class="code-window">
+      <div class="titlebar"><div class="dots"><span></span><span></span><span></span></div><span class="filename">process-guards.js</span><button class="copy-btn">copy</button></div>
+      <pre><code>process.on("uncaughtException", (err) => {
+  console.error("FATAL, uncaught exception:", err);
+  // log it, flush logs/metrics, THEN exit — do not try to keep serving
+  process.exit(1);
+});
+
+process.on("unhandledRejection", (reason) => {
+  console.error("Unhandled promise rejection:", reason);
+  process.exit(1);
+});
+
+// graceful shutdown on termination signals (covered fully on the
+// deployment page) — stop accepting new connections, finish in-flight
+// requests, then exit
+process.on("SIGTERM", () => {
+  server.close(() => process.exit(0));
+});</code></pre>
+    </div>
+    <div class="callout danger">
+      <span class="label">These handlers are a net, not a plan</span>
+      If <code>uncaughtException</code> is firing regularly in production, that's a sign of unhandled bugs, not a feature to rely on. The correct response to a caught programmer error is to log everything useful, exit, and let the process manager restart — never to swallow it and continue.
+    </div>
+
+    <h2>Debugging with the inspector</h2>
+    <div class="code-window">
+      <div class="titlebar"><div class="dots"><span></span><span></span><span></span></div><span class="filename">terminal</span><button class="copy-btn">copy</button></div>
+      <pre><code>node --inspect app.js         # open chrome://inspect in Chrome to attach
+node --inspect-brk app.js      # same, but pauses on the first line — useful for startup bugs
+
+# breakpoints in code, no tooling needed:
+debugger;   // execution pauses here IF a debugger is attached
+
+# built-in CLI debugger, no browser needed:
+node inspect app.js
+# commands: n (next), c (continue), s (step in), o (step out), repl</code></pre>
+    </div>
+
+    <h2>Logging strategy: structured, leveled, and never console.log in production</h2>
+    <div class="code-window">
+      <div class="titlebar"><div class="dots"><span></span><span></span><span></span></div><span class="filename">logger.js</span><button class="copy-btn">copy</button></div>
+      <pre><code>import pino from "pino";
+
+const logger = pino({
+  level: process.env.LOG_LEVEL || "info",
+  formatters: { level: (label) => ({ level: label }) },
+});
+
+logger.info({ userId: 42, action: "login" }, "user logged in");
+logger.error({ err, requestId }, "payment processing failed");
+// structured JSON logs are what actually get parsed by log aggregators
+// (Datadog, CloudWatch, ELK) — plain console.log strings are much
+// harder to query and correlate at scale.</code></pre>
+    </div>
+
+    <h2>Interview checkpoint</h2>
+    <details class="qa">
+      <summary>What's the difference between operational and programmer errors, and why does the distinction matter?</summary>
+      <div class="qa-body">
+        <p>Operational errors are expected failure modes of a running system talking to the outside world — a timeout, invalid user input, a downstream service being unavailable. They should be anticipated, caught, and turned into a sensible response. Programmer errors are bugs — a broken assumption in the code itself, like calling a method on <code>undefined</code>. Because the process's internal state can't be trusted once a genuine bug has fired, the standard practice is to let the process crash and restart cleanly rather than attempt to recover in place — trying to "handle" a programmer error usually just delays a worse failure.</p>
+      </div>
+    </details>
+    <details class="qa">
+      <summary>Should you catch errors in every async function "just in case"?</summary>
+      <div class="qa-body">
+        <p>No — blanket try/catch around everything tends to swallow real bugs and produce error messages with no useful context. Catch where you can meaningfully do something different: retry, fall back, translate a low-level error into a domain-specific one, or return a proper HTTP response. Let errors you can't meaningfully handle propagate up to a single, centralized error-handling layer (an Express error middleware, a top-level try/catch around your main loop) rather than scattering ad-hoc catches everywhere.</p>
+      </div>
+    </details>
+
+    <div id="page-nav"></div>
+  </main>
+</div>
+<div id="site-footer"></div>
+<script src="../js/layout.js"></script>
+<script>initLayout("errors");</script>
+</body>
+</html>

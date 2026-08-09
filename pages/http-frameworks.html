@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>HTTP Core, Express &amp; Fastify — nodeJS.ai</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="../css/style.css" />
+</head>
+<body>
+<div id="site-topbar"></div>
+<div class="shell">
+  <nav class="sidebar" id="sidebar"></nav>
+  <main class="content wide">
+
+    <span class="page-kicker">02 · building services</span>
+    <h1>HTTP Core, Express &amp; Fastify</h1>
+    <p class="lede">A framework is a convention layer over <code>node:http</code>, not a different runtime. Understand the layer underneath so the framework stops feeling like magic.</p>
+
+    <h2>What a framework actually adds</h2>
+    <ul class="plain">
+      <li><strong>Routing</strong> — matching method + path to a handler instead of manually parsing <code>req.url</code>.</li>
+      <li><strong>Middleware</strong> — composable functions that run in sequence per request (auth, logging, parsing).</li>
+      <li><strong>Request/response helpers</strong> — <code>res.json()</code>, <code>req.body</code>, <code>req.params</code>, instead of raw streams.</li>
+      <li><strong>Error handling conventions</strong> — a defined place errors funnel to.</li>
+    </ul>
+
+    <h2>Raw http: routing by hand</h2>
+    <div class="code-window">
+      <div class="titlebar"><div class="dots"><span></span><span></span><span></span></div><span class="filename">raw-router.js</span><button class="copy-btn">copy</button></div>
+      <pre><code>import { createServer } from "node:http";
+
+const routes = {
+  "GET /users": (req, res) => res.end(JSON.stringify({ users: [] })),
+  "POST /users": async (req, res) => {
+    let body = "";
+    for await (const chunk of req) body += chunk; // req IS a readable stream
+    const { name } = JSON.parse(body);
+    res.writeHead(201, { "Content-Type": "application/json" });
+    res.end(JSON.stringify({ id: 1, name }));
+  },
+};
+
+const server = createServer((req, res) => {
+  const key = `${req.method} ${req.url}`;
+  const handler = routes[key];
+  if (!handler) {
+    res.writeHead(404);
+    return res.end("Not found");
+  }
+  handler(req, res);
+});
+server.listen(3000);
+// This is roughly what every framework's router does under the hood —
+// just with pattern matching for :params and wildcards added on top.</code></pre>
+    </div>
+
+    <h2>Express — the middleware pipeline</h2>
+    <div class="code-window">
+      <div class="titlebar"><div class="dots"><span></span><span></span><span></span></div><span class="filename">express-app.js</span><button class="copy-btn">copy</button></div>
+      <pre><code>import express from "express";
+const app = express();
+
+app.use(express.json());              // parses JSON bodies into req.body
+app.use((req, res, next) => {          // custom logging middleware
+  console.log(`${req.method} ${req.path}`);
+  next();                              // MUST call next() or the request hangs forever
+});
+
+app.get("/users/:id", (req, res) => {
+  res.json({ id: req.params.id });
+});
+
+app.post("/users", (req, res) => {
+  const { name } = req.body;
+  res.status(201).json({ id: 1, name });
+});
+
+// error-handling middleware — 4 arguments is what tells Express
+// "this one handles errors", must be registered LAST
+app.use((err, req, res, next) => {
+  console.error(err);
+  res.status(500).json({ error: "Something broke" });
+});
+
+app.listen(3000);</code></pre>
+    </div>
+    <div class="callout">
+      <span class="label">Middleware is just a chain of functions</span>
+      Every Express middleware has the signature <code>(req, res, next)</code>. Calling <code>next()</code> passes control to the next one in the stack; calling <code>next(err)</code> skips straight to the error-handling middleware. That's the entire mental model — there's no hidden magic beyond "an array of functions, called in order, that can each choose to continue or stop."
+    </div>
+
+    <h2>Fastify — same job, schema-first &amp; faster</h2>
+    <div class="code-window">
+      <div class="titlebar"><div class="dots"><span></span><span></span><span></span></div><span class="filename">fastify-app.js</span><button class="copy-btn">copy</button></div>
+      <pre><code>import Fastify from "fastify";
+const app = Fastify({ logger: true });
+
+const userSchema = {
+  body: {
+    type: "object",
+    required: ["name"],
+    properties: { name: { type: "string", minLength: 1 } },
+  },
+};
+
+app.post("/users", { schema: userSchema }, async (req, reply) => {
+  // req.body is validated against the schema BEFORE the handler runs —
+  // invalid requests never reach your code, and get an automatic 400
+  const { name } = req.body;
+  return { id: 1, name }; // returning a value auto-serializes as JSON
+});
+
+await app.listen({ port: 3000 });</code></pre>
+    </div>
+
+    <table>
+      <thead><tr><th></th><th>Express</th><th>Fastify</th></tr></thead>
+      <tbody>
+        <tr><td>Philosophy</td><td>Unopinionated, minimal, huge ecosystem</td><td>Schema-first, performance-focused, plugin encapsulation</td></tr>
+        <tr><td>Validation</td><td>Bring your own (Zod, Joi, express-validator)</td><td>Built-in via JSON Schema</td></tr>
+        <tr><td>Throughput</td><td>Good</td><td>Generally higher — less overhead per request</td></tr>
+        <tr><td>Learning curve</td><td>Lower, huge community answers</td><td>Slightly steeper, smaller ecosystem</td></tr>
+        <tr><td>When to pick it</td><td>Most APIs, maximum middleware compatibility needed</td><td>High-throughput services, want validation enforced by default</td></tr>
+      </tbody>
+    </table>
+
+    <h2>REST conventions worth internalizing</h2>
+    <table>
+      <thead><tr><th>Method</th><th>Path</th><th>Meaning</th><th>Success code</th></tr></thead>
+      <tbody>
+        <tr><td>GET</td><td>/users</td><td>List resources</td><td>200</td></tr>
+        <tr><td>GET</td><td>/users/:id</td><td>Read one resource</td><td>200</td></tr>
+        <tr><td>POST</td><td>/users</td><td>Create a resource</td><td>201 (+ Location header ideally)</td></tr>
+        <tr><td>PUT</td><td>/users/:id</td><td>Replace a resource entirely</td><td>200 / 204</td></tr>
+        <tr><td>PATCH</td><td>/users/:id</td><td>Partially update a resource</td><td>200</td></tr>
+        <tr><td>DELETE</td><td>/users/:id</td><td>Remove a resource</td><td>204</td></tr>
+      </tbody>
+    </table>
+
+    <h2>Interview checkpoint</h2>
+    <details class="qa">
+      <summary>What happens if you forget to call <code>next()</code> in Express middleware?</summary>
+      <div class="qa-body">
+        <p>The request simply hangs — no error, no response, the client's connection just sits open until it times out. Express has no way to know a middleware is "done" other than that middleware explicitly calling <code>next()</code> (to continue) or ending the response itself (<code>res.send()</code>, <code>res.end()</code>, <code>res.json()</code>). This is one of the most common early Express bugs, especially in async middleware where an early return is mistaken for "stopping" the chain.</p>
+      </div>
+    </details>
+    <details class="qa">
+      <summary>How do you handle errors thrown inside an async Express route handler?</summary>
+      <div class="qa-body">
+        <p>In Express 4, a thrown error inside an <code>async</code> handler becomes a rejected promise that Express does <strong>not</strong> automatically catch — it results in an unhandled rejection, not a routed error. You either wrap each handler in a try/catch that calls <code>next(err)</code>, or use a small wrapper utility that does this for every route. Express 5 (and libraries like <code>express-async-errors</code>) fix this by automatically forwarding rejected promises to the error-handling middleware — worth confirming which major version you're actually on.</p>
+      </div>
+    </details>
+    <details class="qa">
+      <summary>Why would you choose Fastify over Express for a new project?</summary>
+      <div class="qa-body">
+        <p>Mainly for built-in, enforced schema validation and serialization — Fastify validates requests and can pre-compile response serialization from JSON Schema, which is both a correctness win (invalid input never reaches handler code) and a real performance win (schema-based serialization is faster than generic <code>JSON.stringify</code>). It also has a stricter plugin encapsulation model that scales better in larger codebases. The trade-off is a smaller middleware ecosystem than Express's — worth weighing against how much you rely on existing Express middleware.</p>
+      </div>
+    </details>
+
+    <div id="page-nav"></div>
+  </main>
+</div>
+<div id="site-footer"></div>
+<script src="../js/layout.js"></script>
+<script>initLayout("http");</script>
+</body>
+</html>

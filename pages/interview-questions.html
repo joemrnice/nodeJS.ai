@@ -1,0 +1,291 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Interview Questions &amp; Answers — nodeJS.ai</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="../css/style.css" />
+</head>
+<body>
+<div id="site-topbar"></div>
+<div class="shell">
+  <nav class="sidebar" id="sidebar"></nav>
+  <main class="content wide">
+
+    <span class="page-kicker">05 · practice</span>
+    <h1>Interview Questions &amp; Answers</h1>
+    <p class="lede">60+ questions, organized by the same modules as the rest of the guide. Answers are written the way you'd actually say them out loud — not textbook definitions.</p>
+
+    <div class="cmd-line">node -e "console.log(interview.questions.length)"<span class="cursor"></span></div>
+
+    <div class="qa-filter" id="qaFilter">
+      <button class="active" data-cat="all">All (65)</button>
+      <button data-cat="foundations">Foundations</button>
+      <button data-cat="modules">Modules</button>
+      <button data-cat="eventloop">Event Loop</button>
+      <button data-cat="streams">Streams</button>
+      <button data-cat="http">HTTP &amp; Frameworks</button>
+      <button data-cat="npm">npm</button>
+      <button data-cat="errors">Errors</button>
+      <button data-cat="testing">Testing</button>
+      <button data-cat="security">Security &amp; Perf</button>
+      <button data-cat="deployment">Deployment</button>
+    </div>
+
+    <div id="qaList">
+
+    <!-- FOUNDATIONS -->
+    <details class="qa" data-cat="foundations" open>
+      <summary>What is Node.js, in one sentence you'd say in an interview? <span class="badge core">L1</span></summary>
+      <div class="qa-body"><p>It's a JavaScript runtime built on Chrome's V8 engine, paired with libuv for async I/O, that lets you run JS outside a browser — most commonly for building servers, CLIs, and build tooling.</p></div>
+    </details>
+    <details class="qa" data-cat="foundations">
+      <summary>Is Node.js single-threaded? <span class="badge core">L1</span></summary>
+      <div class="qa-body"><p>Your JavaScript executes on a single thread, but Node uses a background thread pool (via libuv, default size 4) for some blocking operations like certain <code>fs</code> calls and <code>dns.lookup</code>, and delegates most network I/O to the OS's async facilities directly. So: single-threaded execution model, with multi-threaded machinery underneath for specific work.</p></div>
+    </details>
+    <details class="qa" data-cat="foundations">
+      <summary>What's the difference between Node.js and a browser as JavaScript environments? <span class="badge core">L1</span></summary>
+      <div class="qa-body"><p>Both run JS on an engine (usually V8) but expose different host APIs. Browsers give you the DOM, <code>window</code>, and a same-origin security sandbox. Node gives you <code>fs</code>, <code>http</code>, <code>process</code>, full filesystem/network access, and no DOM. Both have an event loop conceptually, but the implementations and available APIs differ significantly.</p></div>
+    </details>
+    <details class="qa" data-cat="foundations">
+      <summary>What is libuv and what does it actually do? <span class="badge core">L2</span></summary>
+      <div class="qa-body"><p>libuv is the C library underneath Node that implements the event loop, the async thread pool, and cross-platform abstractions for file system, networking, and timer operations. It's what lets the same Node.js code use epoll on Linux, kqueue on macOS, and IOCP on Windows without Node's JS-facing API changing at all.</p></div>
+    </details>
+    <details class="qa" data-cat="foundations">
+      <summary>What's the difference between <code>process.nextTick()</code>, microtasks, and the event loop phases? <span class="badge core">L2</span></summary>
+      <div class="qa-body"><p><code>process.nextTick()</code> and Promise microtasks both run "between" event loop work, not as one of the six named phases (timers, pending callbacks, poll, check, close, etc). <code>nextTick</code>'s queue drains completely first, then the promise microtask queue, and only then does control return to the actual event loop phases. This is why deeply recursive <code>nextTick</code> calls can starve I/O entirely.</p></div>
+    </details>
+    <details class="qa" data-cat="foundations">
+      <summary>What happens when you run <code>node app.js</code> — describe the startup sequence. <span class="badge exp">L2</span></summary>
+      <div class="qa-body"><p>Node initializes the V8 engine and libuv event loop, resolves and loads your entry module (determining CJS vs ESM per the resolution rules), executes top-level code synchronously, registers any callbacks/timers/listeners that code sets up, and then — if there's nothing left to keep it alive — the event loop has no pending work and the process exits naturally. An open server or pending timer is what keeps a Node process alive after the initial script finishes running.</p></div>
+    </details>
+    <details class="qa" data-cat="foundations">
+      <summary>What does it mean for the event loop to "have nothing to do"? <span class="badge exp">L2</span></summary>
+      <div class="qa-body"><p>Node tracks a count of active handles/requests (open sockets, pending timers, unresolved async operations). When that count hits zero, there's nothing left that could ever produce more work, so the process exits automatically — this is why a plain script with no server or timers finishes and exits on its own, while a script with <code>server.listen()</code> stays running indefinitely.</p></div>
+    </details>
+
+    <!-- MODULES -->
+    <details class="qa" data-cat="modules">
+      <summary>What's the core difference between CommonJS and ES Modules? <span class="badge core">L1</span></summary>
+      <div class="qa-body"><p>CommonJS (<code>require</code>/<code>module.exports</code>) resolves and loads synchronously and dynamically at runtime. ES Modules (<code>import</code>/<code>export</code>) are resolved statically before execution and load asynchronously by spec — that's an actual ECMAScript standard, whereas CommonJS is a Node-specific convention that predates it.</p></div>
+    </details>
+    <details class="qa" data-cat="modules">
+      <summary>How does Node decide if a <code>.js</code> file is CommonJS or ESM? <span class="badge core">L1</span></summary>
+      <div class="qa-body"><p>It looks at the nearest <code>package.json</code>'s <code>"type"</code> field — <code>"module"</code> means ESM, anything else (or no field) means CommonJS. <code>.mjs</code> and <code>.cjs</code> extensions override this and always mean what they say, regardless of the <code>package.json</code>.</p></div>
+    </details>
+    <details class="qa" data-cat="modules">
+      <summary>Can a CommonJS file <code>require()</code> an ES Module? <span class="badge core">L2</span></summary>
+      <div class="qa-body"><p>Not with plain synchronous <code>require()</code> — ESM's asynchronous-by-spec loading is incompatible with that. You have to use dynamic <code>import()</code> from the CJS file instead, which returns a promise. The reverse (ESM importing CJS) works fine, since Node wraps the CJS export object as a default export.</p></div>
+    </details>
+    <details class="qa" data-cat="modules">
+      <summary>What is the "dual package hazard"? <span class="badge exp">L3</span></summary>
+      <div class="qa-body"><p>It happens when a package ships both CJS and ESM builds, and both end up loaded simultaneously somewhere in the dependency tree — resulting in two separate instances of what should be one module. Symptoms include <code>instanceof</code> checks failing and singleton state not actually being singular. It's mitigated with careful <code>"exports"</code> map configuration that keeps both builds sharing underlying state, or by only publishing one format.</p></div>
+    </details>
+    <details class="qa" data-cat="modules">
+      <summary>How does the CommonJS module cache work, and how does it cause circular-require bugs? <span class="badge exp">L2</span></summary>
+      <div class="qa-body"><p><code>require()</code> caches by resolved file path, so requiring the same file twice returns the exact same exports object rather than re-executing it. In a circular require, if module A requires B before B finishes requiring A back, B receives A's exports object exactly as it existed at that moment — often incomplete — which is a very common source of "cannot read property of undefined" errors in tangled dependency graphs.</p></div>
+    </details>
+    <details class="qa" data-cat="modules">
+      <summary>What does the package.json <code>"exports"</code> field actually control? <span class="badge exp">L3</span></summary>
+      <div class="qa-body"><p>It defines the package's public entry points explicitly, blocking "deep imports" of files not listed there — something CJS never enforced, since any internal file was always reachable by path. It also lets a single package declare different entry files for <code>import</code> vs <code>require</code> consumers, which is the mechanism that makes dual CJS/ESM packages possible.</p></div>
+    </details>
+
+    <!-- EVENT LOOP -->
+    <details class="qa" data-cat="eventloop">
+      <summary>Explain the Node.js event loop from scratch. <span class="badge core">L1 · very common</span></summary>
+      <div class="qa-body"><p>Node runs your JS on one thread. Async operations (timers, I/O, network calls) get handed off to libuv or the OS instead of blocking that thread; your code keeps running past them immediately. When offloaded work finishes, its callback lands in the right queue. Once your synchronous code and the call stack are clear, the event loop cycles through fixed phases pulling callbacks off those queues — with microtasks (promises, <code>nextTick</code>) draining fully between each one. That's how one thread juggles thousands of concurrent connections without ever being blocked waiting.</p></div>
+    </details>
+    <details class="qa" data-cat="eventloop">
+      <summary>Difference between <code>setTimeout(fn, 0)</code> and <code>setImmediate(fn)</code>? <span class="badge core">L2</span></summary>
+      <div class="qa-body"><p>Both schedule a callback to run "as soon as possible" but in different phases — timers vs the check phase. Inside an I/O callback, <code>setImmediate</code> is always guaranteed to fire first since check comes right after poll. At the top level of a script, the order between them isn't guaranteed and depends on how long process startup took relative to the minimum timer threshold.</p></div>
+    </details>
+    <details class="qa" data-cat="eventloop">
+      <summary>Why can <code>process.nextTick()</code> "starve" the event loop? <span class="badge exp">L2</span></summary>
+      <div class="qa-body"><p>Its queue is drained completely — including any new <code>nextTick</code> calls added by callbacks that are still running — before control ever returns to the actual event loop phases. If a <code>nextTick</code> callback keeps scheduling more <code>nextTick</code> callbacks recursively, the loop never gets a chance to process I/O, timers, or anything else, effectively hanging the process even though it's technically "running."</p></div>
+    </details>
+    <details class="qa" data-cat="eventloop">
+      <summary>What's the difference between <code>Promise.all</code>, <code>allSettled</code>, <code>race</code>, and <code>any</code>? <span class="badge core">L2</span></summary>
+      <div class="qa-body"><p><code>all</code> resolves when every promise resolves, and rejects immediately on the first rejection. <code>allSettled</code> always waits for every promise and never rejects — you get a result array with each one's status. <code>race</code> settles (resolve OR reject) as soon as the first promise settles, whichever happens. <code>any</code> resolves as soon as the first promise fulfills, ignoring rejections unless every single one rejects, in which case it rejects with an AggregateError.</p></div>
+    </details>
+    <details class="qa" data-cat="eventloop">
+      <summary>Why is chaining sequential <code>await</code> calls often a performance bug? <span class="badge core">L1</span></summary>
+      <div class="qa-body"><p>Each <code>await</code> pauses the function until that specific promise resolves before moving to the next line — if the operations don't actually depend on each other, awaiting them one after another serializes work that could run concurrently. Firing them together with <code>Promise.all</code> lets them execute in parallel and finish in roughly the time of the slowest one, not the sum of all of them.</p></div>
+    </details>
+    <details class="qa" data-cat="eventloop">
+      <summary>When would you use <code>worker_threads</code> instead of just more async code? <span class="badge exp">L2</span></summary>
+      <div class="qa-body"><p>Async/await and callbacks solve I/O-bound waiting — they don't help with CPU-bound work, because there's no "waiting" to offload; the JS thread is actually busy computing. For genuinely heavy synchronous computation (image processing, big data transforms, cryptographic hashing loops), <code>worker_threads</code> runs that work on a separate JS thread so it doesn't block request handling on the main thread.</p></div>
+    </details>
+    <details class="qa" data-cat="eventloop">
+      <summary>What's an unhandled promise rejection, and what does Node do about it by default? <span class="badge exp">L2</span></summary>
+      <div class="qa-body"><p>It's a rejected promise with no <code>.catch()</code> (or awaiting try/catch) attached anywhere. Modern Node treats this as a serious error by default — it terminates the process rather than just logging a warning, which is a deliberate change from older versions. This makes silently swallowing async errors much harder to get away with, and is a good reason to always handle rejections explicitly rather than relying on the process not to crash.</p></div>
+    </details>
+
+    <!-- STREAMS -->
+    <details class="qa" data-cat="streams">
+      <summary>What is backpressure and how does Node handle it? <span class="badge core">L2</span></summary>
+      <div class="qa-body"><p>Backpressure is what happens when a data producer is faster than the consumer processing it — without handling, the consumer's internal buffer grows unbounded. <code>writable.write()</code> returns <code>false</code> once the buffer passes <code>highWaterMark</code>, and <code>.pipe()</code>/<code>pipeline()</code> listen for that and pause the source automatically, resuming on the <code>'drain'</code> event — keeping memory bounded regardless of the speed mismatch.</p></div>
+    </details>
+    <details class="qa" data-cat="streams">
+      <summary>Why would you stream a file instead of just reading it with <code>fs.readFile</code>? <span class="badge core">L1</span></summary>
+      <div class="qa-body"><p><code>readFile</code> loads the entire file into memory before you can do anything with it — for a large file that's a large, avoidable memory spike, and nothing can start (like sending an HTTP response) until the whole read finishes. A stream processes the file in small chunks, keeping memory flat regardless of file size and letting you start forwarding data (e.g. to an HTTP response) immediately.</p></div>
+    </details>
+    <details class="qa" data-cat="streams">
+      <summary>What's the difference between the four stream types? <span class="badge core">L1</span></summary>
+      <div class="qa-body"><p>Readable is a source you read from (a file, an incoming request body). Writable is a destination you write to (a file, an HTTP response). Duplex is both independently, like a TCP socket. Transform is a Duplex stream where the output is derived from the input, like a gzip compressor or a CSV parser.</p></div>
+    </details>
+    <details class="qa" data-cat="streams">
+      <summary>Why use <code>stream.pipeline()</code> instead of chaining <code>.pipe().pipe()</code>? <span class="badge exp">L2</span></summary>
+      <div class="qa-body"><p>Raw <code>.pipe()</code> chains don't automatically clean up if a stream in the middle errors — the other streams in the chain can be left open, leaking memory and file descriptors. <code>pipeline()</code> forwards errors properly and guarantees every stream in the chain gets destroyed when any one of them fails, which is the production-safe default for chaining more than one stream.</p></div>
+    </details>
+    <details class="qa" data-cat="streams">
+      <summary>What's the difference between <code>Buffer.alloc()</code> and <code>Buffer.allocUnsafe()</code>? <span class="badge core">L2</span></summary>
+      <div class="qa-body"><p><code>alloc()</code> zeroes the memory before handing it to you — always safe, slightly slower. <code>allocUnsafe()</code> skips that step for speed, meaning the returned buffer can contain leftover data from a previous allocation elsewhere in the process. It's only safe if every byte gets overwritten before the buffer is read or sent anywhere — otherwise it's a real, historical source of information-disclosure bugs.</p></div>
+    </details>
+
+    <!-- HTTP -->
+    <details class="qa" data-cat="http">
+      <summary>What does a framework like Express actually add on top of Node's <code>http</code> module? <span class="badge core">L1</span></summary>
+      <div class="qa-body"><p>Pattern-based routing instead of manually parsing <code>req.url</code>, a composable middleware pipeline for cross-cutting concerns like auth and logging, request/response convenience helpers (<code>req.body</code>, <code>res.json()</code>), and a defined convention for funneling errors. None of it is magic — it's all built on the same <code>http.createServer</code> underneath.</p></div>
+    </details>
+    <details class="qa" data-cat="http">
+      <summary>What happens if Express middleware never calls <code>next()</code>? <span class="badge core">L1</span></summary>
+      <div class="qa-body"><p>The request hangs indefinitely — no error is thrown, the client's connection just sits open until it eventually times out. Express has no other signal that a middleware finished, so forgetting <code>next()</code> (or an early return that skips it) is one of the most common early bugs in an Express app.</p></div>
+    </details>
+    <details class="qa" data-cat="http">
+      <summary>How do you handle an error thrown in an async Express route handler? <span class="badge exp">L2</span></summary>
+      <div class="qa-body"><p>In Express 4, a rejected promise from an async handler isn't automatically forwarded to the error middleware — you need a try/catch that calls <code>next(err)</code>, or a wrapper utility applied to every route. Express 5 and helper packages like <code>express-async-errors</code> patch this gap by forwarding rejections automatically — worth knowing which version a given codebase is actually on.</p></div>
+    </details>
+    <details class="qa" data-cat="http">
+      <summary>What's idempotency, and which HTTP methods are supposed to be idempotent? <span class="badge core">L2</span></summary>
+      <div class="qa-body"><p>An idempotent operation produces the same result no matter how many times it's repeated. GET, PUT, DELETE, and HEAD are meant to be idempotent — calling DELETE on the same resource twice should leave the system in the same state as calling it once. POST is explicitly not idempotent, which is exactly why retry logic for POST requests is riskier and often needs an idempotency key.</p></div>
+    </details>
+    <details class="qa" data-cat="http">
+      <summary>REST vs GraphQL — how would you frame the trade-off? <span class="badge exp">L2</span></summary>
+      <div class="qa-body"><p>REST maps resources to fixed-shape endpoints, which is simple to cache, log, and reason about, but can lead to over-fetching or under-fetching (multiple round trips to assemble what a client actually needs). GraphQL lets the client specify exactly the shape of data it wants in one request, avoiding both problems, at the cost of more complex caching and a steeper server implementation (resolvers, N+1 query risk). Neither is universally "better" — it's a fit question based on client diversity and data shape complexity.</p></div>
+    </details>
+    <details class="qa" data-cat="http">
+      <summary>Why does <code>req</code> behave like a readable stream in raw Node HTTP handling? <span class="badge exp">L2</span></summary>
+      <div class="qa-body"><p>Because the request body can be arbitrarily large and arrives over the network in chunks — treating it as a stream (rather than buffering the whole thing before your handler even runs) is what lets Node start processing a request before the entire body has arrived, and keeps memory bounded for large uploads. Frameworks like Express add body-parsing middleware on top that consumes this stream and gives you a materialized <code>req.body</code> for convenience.</p></div>
+    </details>
+
+    <!-- NPM -->
+    <details class="qa" data-cat="npm">
+      <summary>What's the difference between <code>npm install</code> and <code>npm ci</code>? <span class="badge core">L1</span></summary>
+      <div class="qa-body"><p><code>npm install</code> reconciles <code>package.json</code> with the lockfile and may update the lockfile if version ranges allow a newer match, so results can drift over time. <code>npm ci</code> requires an existing lockfile, deletes <code>node_modules</code> first, and installs exactly what's pinned with no resolution — deterministic and faster, which is why it's the right choice for CI/CD pipelines.</p></div>
+    </details>
+    <details class="qa" data-cat="npm">
+      <summary>What does the caret (<code>^</code>) prefix mean in a version range, and what's its exception? <span class="badge core">L2</span></summary>
+      <div class="qa-body"><p><code>^1.2.3</code> allows any 1.x.x version >= 1.2.3 — minor and patch upgrades, no majors. The exception: for a 0.x version, semver treats the entire 0.x line as unstable, so <code>^0.4.2</code> behaves like a tilde range — only patch upgrades, capped below 0.5.0 — because a 0.x minor bump is allowed to break things.</p></div>
+    </details>
+    <details class="qa" data-cat="npm">
+      <summary>Why do <code>peerDependencies</code> exist? <span class="badge exp">L2</span></summary>
+      <div class="qa-body"><p>They declare "the consumer of this package must provide this dependency, and there must be only one copy." The classic case is a component library needing the same React instance as its host app — hooks and context break if there are two separate React copies in the tree. Listing it as a normal dependency instead would let a second nested copy get installed, which is exactly the bug peer dependencies prevent.</p></div>
+    </details>
+    <details class="qa" data-cat="npm">
+      <summary>What's the point of committing <code>package-lock.json</code>? <span class="badge core">L1</span></summary>
+      <div class="qa-body"><p><code>package.json</code> declares acceptable version ranges, not exact versions — two installs weeks apart could resolve a different dependency tree. The lockfile pins the exact resolved version and integrity hash of every dependency, direct and transitive, so every install (locally and in CI) produces an identical <code>node_modules</code>. Not committing it is a common cause of "works on my machine" bugs.</p></div>
+    </details>
+
+    <!-- ERRORS -->
+    <details class="qa" data-cat="errors">
+      <summary>What's the difference between operational and programmer errors? <span class="badge core">L2 · common</span></summary>
+      <div class="qa-body"><p>Operational errors are expected failure modes of a running system — a timeout, invalid input, a downstream service being down — and should be caught and handled with a sensible response. Programmer errors are bugs, like calling a method on <code>undefined</code>; because the process's state can't be trusted after a genuine bug, the standard practice is to let it crash and restart cleanly rather than try to recover in place.</p></div>
+    </details>
+    <details class="qa" data-cat="errors">
+      <summary>Should you catch every async error just in case? <span class="badge core">L1</span></summary>
+      <div class="qa-body"><p>No — blanket try/catch everywhere tends to swallow real bugs and strip useful context from errors. Catch where you can do something meaningful (retry, fallback, translate into a domain error, return an HTTP response); let errors you can't meaningfully handle propagate to a single centralized error handler instead of scattering ad-hoc catches through the codebase.</p></div>
+    </details>
+    <details class="qa" data-cat="errors">
+      <summary>What's the point of <code>process.on('uncaughtException', ...)</code> if you shouldn't try to recover from bugs? <span class="badge exp">L2</span></summary>
+      <div class="qa-body"><p>It's a last-resort safety net for logging, not a recovery mechanism — its job is to capture the error with full context (for alerting/debugging) before deliberately exiting the process, so the crash isn't silent and untraceable. It should always end in <code>process.exit()</code>, letting a process manager restart cleanly, rather than attempting to keep serving requests after a genuine bug has fired.</p></div>
+    </details>
+    <details class="qa" data-cat="errors">
+      <summary>Why extend the built-in <code>Error</code> class instead of throwing plain objects or strings? <span class="badge core">L1</span></summary>
+      <div class="qa-body"><p>Extending <code>Error</code> preserves the stack trace and works correctly with <code>instanceof</code> checks, <code>try/catch</code> filtering by error type, and tooling that expects a real <code>Error</code> (loggers, error trackers). Throwing a plain string or object loses the stack trace entirely and breaks any code that assumes a caught value has <code>.message</code> or <code>.stack</code>.</p></div>
+    </details>
+
+    <!-- TESTING -->
+    <details class="qa" data-cat="testing">
+      <summary>Unit vs integration vs end-to-end tests — how do you decide the ratio? <span class="badge core">L2</span></summary>
+      <div class="qa-body"><p>Unit tests are fast and isolate a single function or module with dependencies mocked — most of a healthy suite should be these. Integration tests exercise real boundaries (a route hitting a real test database) and catch issues unit tests structurally can't. End-to-end tests exercise the whole system as a user would and are slow and comparatively brittle, so they're reserved for the most critical user paths only. Inverting that pyramid (mostly e2e, few unit tests) is the most common reason test suites become slow and flaky.</p></div>
+    </details>
+    <details class="qa" data-cat="testing">
+      <summary>What's the difference between a mock, a stub, and a spy? <span class="badge exp">L2</span></summary>
+      <div class="qa-body"><p>A stub replaces a function with one returning canned data, indifferent to how it's called. A spy wraps a function and records how it was called (arguments, call count) without necessarily changing its behavior. A mock combines both — pre-programmed behavior plus built-in expectations about calls, often failing the test automatically if those expectations aren't met. In casual conversation people say "mock" for all three, but the distinction shows up in library APIs.</p></div>
+    </details>
+    <details class="qa" data-cat="testing">
+      <summary>Why use dependency injection instead of module-level mocking libraries? <span class="badge exp">L2</span></summary>
+      <div class="qa-body"><p>Module mocking (like <code>jest.mock()</code>) intercepts the module system itself — powerful, but somewhat opaque about what's actually being swapped, and it can behave differently across test runners and module systems. Passing dependencies explicitly as arguments makes what's being replaced obvious and testable with plain objects, no special tooling required, at the cost of more explicit wiring in application code.</p></div>
+    </details>
+    <details class="qa" data-cat="testing">
+      <summary>Why does Node's built-in <code>node:test</code> matter if Jest already exists? <span class="badge exp">L2</span></summary>
+      <div class="qa-body"><p>It removes a dependency (and a transitive dependency tree) for teams that don't need Jest's extras like snapshot testing or a custom module resolver, and it runs natively without a transpilation step for straightforward ESM/CJS code. It's not a strict replacement for every Jest feature, but for many services it's a genuinely simpler, zero-dependency choice — worth knowing it exists rather than reaching for a third-party runner by default.</p></div>
+    </details>
+
+    <!-- SECURITY / PERF -->
+    <details class="qa" data-cat="security">
+      <summary>How do you prevent SQL injection in a Node app? <span class="badge core">L1</span></summary>
+      <div class="qa-body"><p>Never build SQL strings via concatenation with user input — always use parameterized queries (placeholders like <code>$1</code> or <code>?</code> that the driver escapes safely), or a query builder/ORM that does this for you. String concatenation lets an attacker send something like <code>' OR '1'='1</code> and alter the query's logic entirely.</p></div>
+    </details>
+    <details class="qa" data-cat="security">
+      <summary>Why is bcrypt used for passwords instead of SHA-256? <span class="badge core">L2</span></summary>
+      <div class="qa-body"><p>General-purpose hashes like SHA-256 are designed to be fast — exactly the wrong property for password storage, since it makes brute-forcing leaked hashes cheap. bcrypt (and argon2, scrypt) are deliberately slow, configurable via a cost factor, and automatically salt each hash, which together make large-scale offline cracking attempts impractical even against a leaked database.</p></div>
+    </details>
+    <details class="qa" data-cat="security">
+      <summary>How would you scale a Node app across multiple CPU cores? <span class="badge core">L2</span></summary>
+      <div class="qa-body"><p>A single process only occupies one core. Either use the built-in <code>cluster</code> module to fork multiple worker processes sharing one listening port, or — more common in containerized environments — run multiple single-threaded instances (pods/containers) behind a load balancer and let the orchestrator handle scaling. Either way the workers are separate processes with separate memory, so shared state needs an external store like Redis.</p></div>
+    </details>
+    <details class="qa" data-cat="security">
+      <summary>What's a ReDoS attack and why is it specifically dangerous for a single-threaded server? <span class="badge exp">L3</span></summary>
+      <div class="qa-body"><p>Certain regex patterns have catastrophic exponential backtracking on crafted inputs. Because regex execution runs on the single JS thread and blocks it, one malicious request with the right input can hang the entire server for every other user simultaneously — not just slow down the one request. Mitigations include avoiding vulnerable regex patterns, capping input length before matching, and running risky pattern matching in a worker thread with a timeout.</p></div>
+    </details>
+    <details class="qa" data-cat="security">
+      <summary>Where should secrets like API keys and database passwords live? <span class="badge core">L1</span></summary>
+      <div class="qa-body"><p>Never in source code or committed config files. Environment variables (loaded via <code>.env</code> locally, or injected by the platform in production — a secrets manager, CI/CD variables, or orchestrator secrets) are the standard approach, paired with a startup check that fails loudly if a required secret is missing, rather than discovering it's absent mid-request.</p></div>
+    </details>
+
+    <!-- DEPLOYMENT -->
+    <details class="qa" data-cat="deployment">
+      <summary>What's the difference between a liveness and a readiness probe? <span class="badge core">L2</span></summary>
+      <div class="qa-body"><p>Liveness answers "should this be killed and restarted?" and should only fail for genuinely unrecoverable states, since failing it triggers a restart. Readiness answers "should traffic be routed here right now?" and can legitimately fail temporarily (still connecting to a database on startup) without needing a restart — the orchestrator just withholds traffic until it passes again. Conflating them causes unnecessary restart loops.</p></div>
+    </details>
+    <details class="qa" data-cat="deployment">
+      <summary>Why implement graceful shutdown if the platform restarts crashed containers automatically? <span class="badge core">L2</span></summary>
+      <div class="qa-body"><p>Auto-restart handles crashes, but a routine deploy or scale-down is an intentional <code>SIGTERM</code>, not a crash. Without handling it, the process is killed the moment the grace period ends (or immediately), dropping any in-flight requests — meaning every ordinary deploy causes visible errors. Graceful shutdown stops accepting new connections, lets in-flight ones finish, then exits — making routine operations invisible to users.</p></div>
+    </details>
+    <details class="qa" data-cat="deployment">
+      <summary>Why use a multi-stage Dockerfile for a Node app? <span class="badge exp">L2</span></summary>
+      <div class="qa-body"><p>The build stage needs dev dependencies, a full toolchain, and source files — none of which need to exist in the image that actually runs in production. A multi-stage build compiles in one stage and copies only the built output into a clean final image, keeping it smaller (faster deploys, smaller attack surface) than shipping the entire build environment.</p></div>
+    </details>
+    <details class="qa" data-cat="deployment">
+      <summary>What's PM2's cluster mode doing differently from just running <code>node app.js</code> four times manually? <span class="badge exp">L2</span></summary>
+      <div class="qa-body"><p>Functionally similar under the hood (it uses Node's <code>cluster</code> module), but PM2 adds process supervision on top — automatic restarts on crash, zero-downtime reloads that replace workers one at a time instead of dropping all connections at once, log aggregation across instances, and memory-based auto-restart thresholds — operational tooling you'd otherwise have to build yourself.</p></div>
+    </details>
+
+    </div>
+
+    <div id="page-nav"></div>
+  </main>
+</div>
+<div id="site-footer"></div>
+<script src="../js/layout.js"></script>
+<script>
+  initLayout("interview");
+
+  const filterEl = document.getElementById("qaFilter");
+  const items = document.querySelectorAll("#qaList .qa");
+  filterEl.addEventListener("click", (e) => {
+    const btn = e.target.closest("button");
+    if (!btn) return;
+    filterEl.querySelectorAll("button").forEach((b) => b.classList.remove("active"));
+    btn.classList.add("active");
+    const cat = btn.dataset.cat;
+    items.forEach((item) => {
+      item.style.display = cat === "all" || item.dataset.cat === cat ? "" : "none";
+    });
+  });
+</script>
+</body>
+</html>

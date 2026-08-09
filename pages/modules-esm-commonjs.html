@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Modules — CommonJS vs ESM — nodeJS.ai</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="../css/style.css" />
+</head>
+<body>
+<div id="site-topbar"></div>
+<div class="shell">
+  <nav class="sidebar" id="sidebar"></nav>
+  <main class="content wide">
+
+    <span class="page-kicker">00 · foundations</span>
+    <h1>Modules — CommonJS vs ESM</h1>
+    <p class="lede">This is the single most-misunderstood part of modern Node.js, and the source of half the "why can't I import this" questions on Stack Overflow. Get the mental model right once.</p>
+
+    <h2>Two module systems, one runtime</h2>
+    <table>
+      <thead><tr><th></th><th>CommonJS (CJS)</th><th>ES Modules (ESM)</th></tr></thead>
+      <tbody>
+        <tr><td>Syntax</td><td><code>require()</code> / <code>module.exports</code></td><td><code>import</code> / <code>export</code></td></tr>
+        <tr><td>Loading</td><td>Synchronous</td><td>Asynchronous (spec requirement)</td></tr>
+        <tr><td>Resolution</td><td>Runtime, dynamic</td><td>Static — resolved before execution</td></tr>
+        <tr><td>File extension</td><td><code>.js</code> (default) or <code>.cjs</code></td><td><code>.mjs</code>, or <code>.js</code> with <code>"type": "module"</code></td></tr>
+        <tr><td><code>this</code> at top level</td><td><code>module.exports</code></td><td><code>undefined</code></td></tr>
+        <tr><td>Special vars</td><td><code>__dirname</code>, <code>__filename</code> available</td><td>Not available — derive from <code>import.meta.url</code></td></tr>
+        <tr><td>Origin</td><td>Node-specific (predates ES modules)</td><td>The actual ECMAScript standard</td></tr>
+      </tbody>
+    </table>
+
+    <h2>How Node decides which one to use</h2>
+    <ol>
+      <li><code>.mjs</code> → always ESM, no matter what.</li>
+      <li><code>.cjs</code> → always CommonJS, no matter what.</li>
+      <li><code>.js</code> → look up the nearest <code>package.json</code>: <code>"type": "module"</code> means ESM, <code>"type": "commonjs"</code> or no field at all means CommonJS (the historical default).</li>
+    </ol>
+
+    <div class="code-window">
+      <div class="titlebar"><div class="dots"><span></span><span></span><span></span></div><span class="filename">package.json</span><button class="copy-btn">copy</button></div>
+      <pre><code>{
+  "name": "my-app",
+  "type": "module",
+  "main": "src/index.js"
+}</code></pre>
+    </div>
+
+    <h2>CommonJS, the way it actually behaves</h2>
+    <div class="code-window">
+      <div class="titlebar"><div class="dots"><span></span><span></span><span></span></div><span class="filename">math.cjs</span><button class="copy-btn">copy</button></div>
+      <pre><code>function add(a, b) { return a + b; }
+function multiply(a, b) { return a * b; }
+
+module.exports = { add, multiply };
+// module.exports IS the return value of require() — it's a single object reference</code></pre>
+    </div>
+    <div class="code-window">
+      <div class="titlebar"><div class="dots"><span></span><span></span><span></span></div><span class="filename">app.cjs</span><button class="copy-btn">copy</button></div>
+      <pre><code>const { add } = require("./math.cjs");
+console.log(add(2, 3)); // 5
+
+// require() is synchronous and CACHED — the second require of the
+// same resolved path returns the same object from require.cache,
+// it does not re-run the module.</code></pre>
+    </div>
+    <div class="callout warn">
+      <span class="label">Common gotcha</span>
+      <code>module.exports = {...}</code> replaces the export object entirely. <code>exports.foo = ...</code> adds a property to the *existing* export object. Mixing them — reassigning <code>module.exports</code> after already using <code>exports.x = y</code> — silently drops your earlier exports. Pick one style per file.
+    </div>
+
+    <h2>ESM, the way it actually behaves</h2>
+    <div class="code-window">
+      <div class="titlebar"><div class="dots"><span></span><span></span><span></span></div><span class="filename">math.mjs</span><button class="copy-btn">copy</button></div>
+      <pre><code>export function add(a, b) { return a + b; }
+export function multiply(a, b) { return a * b; }
+export default function subtract(a, b) { return a - b; }</code></pre>
+    </div>
+    <div class="code-window">
+      <div class="titlebar"><div class="dots"><span></span><span></span><span></span></div><span class="filename">app.mjs</span><button class="copy-btn">copy</button></div>
+      <pre><code>import subtract, { add, multiply } from "./math.mjs";
+import * as math from "./math.mjs"; // namespace import
+
+// Dynamic import — always async, works in both CJS and ESM,
+// useful for conditional / lazy loading
+const { add: add2 } = await import("./math.mjs");</code></pre>
+    </div>
+
+    <h2>__dirname doesn't exist in ESM — here's the replacement</h2>
+    <div class="code-window">
+      <div class="titlebar"><div class="dots"><span></span><span></span><span></span></div><span class="filename">paths.mjs</span><button class="copy-btn">copy</button></div>
+      <pre><code>import { fileURLToPath } from "node:url";
+import { dirname } from "node:path";
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = dirname(__filename);
+
+console.log(import.meta.url);   // file:///Users/you/project/paths.mjs
+console.log(__dirname);          // /Users/you/project</code></pre>
+    </div>
+
+    <h2>Interop: can CJS and ESM talk to each other?</h2>
+    <ul class="plain">
+      <li><strong>ESM importing CJS:</strong> works. <code>import pkg from "cjs-package"</code> — Node wraps the CJS <code>module.exports</code> as the default export. Named exports are sometimes statically detectable (via cjs-module-lexer) but not guaranteed — prefer the default import for CJS packages.</li>
+      <li><strong>CJS requiring ESM:</strong> <strong>does not work</strong> with plain <code>require()</code>. ESM is asynchronous by spec; <code>require()</code> is synchronous. You must use dynamic <code>import()</code> from the CJS file instead (which returns a promise).</li>
+    </ul>
+    <div class="callout danger">
+      <span class="label">The "dual package hazard"</span>
+      If your library ships both a CJS and ESM build, and something in the dependency tree loads both, you can end up with <em>two separate module instances</em> — meaning <code>instanceof</code> checks fail and singletons aren't actually single. Fixed by pointing both builds at the same underlying state, or by only shipping one format when you can get away with it.
+    </div>
+
+    <h2>package.json fields that control resolution</h2>
+    <div class="code-window">
+      <div class="titlebar"><div class="dots"><span></span><span></span><span></span></div><span class="filename">package.json</span><button class="copy-btn">copy</button></div>
+      <pre><code>{
+  "type": "module",
+  "main": "./dist/index.cjs",
+  "module": "./dist/index.mjs",
+  "exports": {
+    ".": {
+      "import": "./dist/index.mjs",
+      "require": "./dist/index.cjs"
+    },
+    "./package.json": "./package.json"
+  }
+}</code></pre>
+    </div>
+    <p><code>"exports"</code> (the modern "package entry points" field) also lets you block deep imports of internal files — anything not listed under <code>exports</code> can't be reached from outside the package, which is a real encapsulation boundary CJS never had.</p>
+
+    <h2>Interview checkpoint</h2>
+    <details class="qa">
+      <summary>Why is <code>require()</code> synchronous but <code>import</code> asynchronous?</summary>
+      <div class="qa-body">
+        <p>CommonJS was designed for the server, where the module is already on local disk — synchronous, blocking reads were considered acceptable. ESM is a browser-originated spec, where modules typically load over the network, so the spec mandates an async resolution/instantiation/evaluation pipeline regardless of environment. Node has to honor that even when running locally, which is exactly why <code>require()</code> cannot load an ESM file directly.</p>
+      </div>
+    </details>
+    <details class="qa">
+      <summary>What does the module cache actually cache, and how would you bust it?</summary>
+      <div class="qa-body">
+        <p>CommonJS's <code>require.cache</code> is keyed by resolved absolute file path, and stores the fully-evaluated <code>module.exports</code> object — so re-requiring the same file returns the same reference, and any circular require gets the partially-completed exports object at the time of the cycle. You can bust it (rarely a good idea) with <code>delete require.cache[require.resolve("./mod.js")]</code>. ESM has no equivalent public cache-busting API — module instances are meant to be stable for the life of the process.</p>
+      </div>
+    </details>
+    <details class="qa">
+      <summary>How does a circular require behave in CommonJS?</summary>
+      <div class="qa-body">
+        <p>It doesn't throw — you get whatever has been exported <em>so far</em> at the point the cycle is hit, which is often an incomplete object. If <code>a.js</code> requires <code>b.js</code>, and <code>b.js</code> requires <code>a.js</code> back before <code>a.js</code> finished setting its exports, <code>b.js</code> receives a.js's exports object as it existed at that moment — potentially empty. It's a classic source of "cannot read property of undefined" bugs, and the fix is usually restructuring to break the cycle, not patching around it.</p>
+      </div>
+    </details>
+
+    <div id="page-nav"></div>
+  </main>
+</div>
+<div id="site-footer"></div>
+<script src="../js/layout.js"></script>
+<script>initLayout("modules");</script>
+</body>
+</html>

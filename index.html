@@ -1,0 +1,178 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>nodeJS.ai — a practical, deep-dive Node.js field guide</title>
+<meta name="description" content="An open-source, practical Node.js reference: runtime internals, modules, streams, HTTP frameworks, testing, security, deployment, real projects, and 60+ interview questions." />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="css/style.css" />
+</head>
+<body>
+
+<div id="site-topbar"></div>
+<div class="shell">
+  <nav class="sidebar" id="sidebar" aria-label="Guide navigation"></nav>
+
+  <main class="content">
+
+    <section class="hero">
+      <span class="kicker">// nodeJS.ai — open source, MIT licensed</span>
+      <h1>A Node.js field guide built for<br />shipping, not skimming.</h1>
+      <p class="lede">
+        Every page pairs a concept with runnable code and the interview question that tests it.
+        Cross-referenced against the official Node.js and MDN docs, restructured around how
+        you actually debug, ship, and get hired.
+      </p>
+
+      <div class="cmd-line">
+        <span>git clone https://github.com/joemrnice/nodeJS.ai.git &amp;&amp; open index.html</span>
+        <span class="cursor"></span>
+      </div>
+
+      <div class="hero-actions">
+        <a class="btn primary" href="pages/getting-started.html">Start at 00 · foundations →</a>
+        <a class="btn" href="pages/interview-questions.html">Jump to interview prep</a>
+        <a class="btn" href="pages/projects.html">Browse projects</a>
+      </div>
+
+      <div class="stat-strip">
+        <div class="stat"><b>12</b><span>content modules</span></div>
+        <div class="stat"><b>6</b><span>build-from-scratch projects</span></div>
+        <div class="stat"><b>60+</b><span>interview Q&amp;As, ranked by level</span></div>
+        <div class="stat"><b>100%</b><span>runnable code, zero pseudocode</span></div>
+      </div>
+    </section>
+
+    <section>
+      <div class="section-title-row">
+        <h2>What's actually different here</h2>
+      </div>
+      <div class="grid grid-3">
+        <div class="card">
+          <h3>Concept → code → question</h3>
+          <p>Every topic ends where an interviewer starts. No page is "just theory" — you leave able to explain it and defend it.</p>
+        </div>
+        <div class="card">
+          <h3>Specification-aware</h3>
+          <p>Callouts flag what's ECMAScript spec, what's Node-specific (libuv, N-API), and what's just a popular library convention.</p>
+        </div>
+        <div class="card">
+          <h3>Version-labelled</h3>
+          <p>APIs are tagged <span class="badge core">core</span> <span class="badge stable">stable</span> <span class="badge exp">experimental</span> so you're not shipping a Node 12 pattern in a Node 22 codebase.</p>
+        </div>
+      </div>
+    </section>
+
+    <section>
+      <div class="section-title-row">
+        <h2>The guide, top to bottom</h2>
+        <span class="idx">/pages</span>
+      </div>
+
+      <h3 style="margin-top:2rem;color:var(--text-faint);font-family:var(--font-mono);font-size:0.8rem;text-transform:uppercase;letter-spacing:.06em;">00 · foundations</h3>
+      <div class="grid grid-2">
+        <a class="card" href="pages/getting-started.html" style="display:block;color:inherit">
+          <span class="path">/pages/getting-started.html</span>
+          <h3>Getting started &amp; runtime internals</h3>
+          <p>What Node actually is — V8, libuv, the single thread, the C++ bindings — installing with nvm, your first server, REPL tricks.</p>
+        </a>
+        <a class="card" href="pages/modules-esm-commonjs.html" style="display:block;color:inherit">
+          <span class="path">/pages/modules-esm-commonjs.html</span>
+          <h3>Modules — CommonJS vs ESM</h3>
+          <p>require vs import under the hood, "type": "module", dual-package hazard, dynamic import(), interop gotchas.</p>
+        </a>
+      </div>
+
+      <h3 style="margin-top:2rem;color:var(--text-faint);font-family:var(--font-mono);font-size:0.8rem;text-transform:uppercase;letter-spacing:.06em;">01 · core runtime</h3>
+      <div class="grid grid-3">
+        <a class="card" href="pages/event-loop.html" style="display:block;color:inherit">
+          <span class="path">/pages/event-loop.html</span>
+          <h3>Event loop &amp; async</h3>
+          <p>Phases, microtasks vs macrotasks, callbacks → promises → async/await, worker threads vs child processes.</p>
+        </a>
+        <a class="card" href="pages/streams-buffers.html" style="display:block;color:inherit">
+          <span class="path">/pages/streams-buffers.html</span>
+          <h3>Buffers &amp; streams</h3>
+          <p>Readable/Writable/Duplex/Transform, backpressure, piping, why streams exist in the first place.</p>
+        </a>
+        <a class="card" href="pages/file-system-fs.html" style="display:block;color:inherit">
+          <span class="path">/pages/file-system-fs.html</span>
+          <h3>File system deep dive</h3>
+          <p>fs/promises, sync vs async vs callback APIs, watching files, working with paths cross-platform.</p>
+        </a>
+      </div>
+
+      <h3 style="margin-top:2rem;color:var(--text-faint);font-family:var(--font-mono);font-size:0.8rem;text-transform:uppercase;letter-spacing:.06em;">02 · building services</h3>
+      <div class="grid grid-2">
+        <a class="card" href="pages/http-frameworks.html" style="display:block;color:inherit">
+          <span class="path">/pages/http-frameworks.html</span>
+          <h3>HTTP core, Express &amp; Fastify</h3>
+          <p>Raw http.createServer, middleware model, routing, REST conventions, when to reach for a framework at all.</p>
+        </a>
+        <a class="card" href="pages/npm-packages.html" style="display:block;color:inherit">
+          <span class="path">/pages/npm-packages.html</span>
+          <h3>npm, package.json &amp; semver</h3>
+          <p>Dependency resolution, lockfiles, scripts, workspaces, publishing your own package, npx.</p>
+        </a>
+      </div>
+
+      <h3 style="margin-top:2rem;color:var(--text-faint);font-family:var(--font-mono);font-size:0.8rem;text-transform:uppercase;letter-spacing:.06em;">03 · quality</h3>
+      <div class="grid grid-2">
+        <a class="card" href="pages/error-handling-debugging.html" style="display:block;color:inherit">
+          <span class="path">/pages/error-handling-debugging.html</span>
+          <h3>Error handling &amp; debugging</h3>
+          <p>Error types, operational vs programmer errors, uncaughtException, the inspector, logging strategy.</p>
+        </a>
+        <a class="card" href="pages/testing.html" style="display:block;color:inherit">
+          <span class="path">/pages/testing.html</span>
+          <h3>Testing</h3>
+          <p>Built-in node:test runner, Jest, Supertest for HTTP, mocking, coverage.</p>
+        </a>
+      </div>
+
+      <h3 style="margin-top:2rem;color:var(--text-faint);font-family:var(--font-mono);font-size:0.8rem;text-transform:uppercase;letter-spacing:.06em;">04 · production</h3>
+      <div class="grid grid-2">
+        <a class="card" href="pages/security-performance.html" style="display:block;color:inherit">
+          <span class="path">/pages/security-performance.html</span>
+          <h3>Security &amp; performance</h3>
+          <p>OWASP basics for Node, env secrets, rate limiting, clustering, profiling, memory leaks.</p>
+        </a>
+        <a class="card" href="pages/deployment-process.html" style="display:block;color:inherit">
+          <span class="path">/pages/deployment-process.html</span>
+          <h3>Process management &amp; deployment</h3>
+          <p>PM2, Docker, environment config, graceful shutdown, health checks, logging in production.</p>
+        </a>
+      </div>
+
+      <h3 style="margin-top:2rem;color:var(--text-faint);font-family:var(--font-mono);font-size:0.8rem;text-transform:uppercase;letter-spacing:.06em;">05 · practice</h3>
+      <div class="grid grid-2">
+        <a class="card" href="pages/projects.html" style="display:block;color:inherit">
+          <span class="path">/pages/projects.html</span>
+          <h3>Hands-on projects</h3>
+          <p>Six build-from-scratch projects, from a CLI tool to a rate-limited REST API, each with a spec and steps.</p>
+        </a>
+        <a class="card" href="pages/interview-questions.html" style="display:block;color:inherit">
+          <span class="path">/pages/interview-questions.html</span>
+          <h3>Interview questions &amp; answers</h3>
+          <p>60+ real questions, filterable by topic and level, written the way you'd actually answer them out loud.</p>
+        </a>
+      </div>
+    </section>
+
+    <section class="callout info" style="margin-top:3.5rem;">
+      <span class="label">Contributing</span>
+      This repo is meant to grow. Clone it, add the API or gotcha you wish someone had told you, and open a PR —
+      keep the same voice: concept, code, then the question an interviewer would actually ask.
+    </section>
+
+  </main>
+</div>
+
+<div id="site-footer"></div>
+
+<script src="js/layout.js"></script>
+<script>initLayout("home");</script>
+</body>
+</html>
